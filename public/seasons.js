@@ -2,190 +2,276 @@
 // tree placed by office.js: a garland along every wall, something on the door
 // and on a bare stretch of wall, a few things on the floor. Seasons: Halloween,
 // Christmas, Easter and the Schueberfouer, Luxembourg's big summer funfair.
+// Drawn in the GBA style of gba-palette.js: outlined, three to five tones each.
 import { INK, drawSprite, sprite } from './pixels.js';
+import {
+  BLACK, BLUE, DARK_METAL, GLASS, GOLD, GREEN, LEAF, METAL, ORANGE, PAPER, PINK, PURPLE, RED, SCREEN,
+  SNOW, TERRACOTTA, WHITE, WOOD, YELLOW,
+} from './gba-palette.js';
 
-const BAT = sprite([
-  'K.......K',
-  'KK.K.K.KK',
-  'KKKKKKKKK',
-  '.KK.K.KK.',
-  '..K...K..',
-]);
-const GHOST = sprite([
-  '..WWWW..',
-  '.WWWWWW.',
-  'WWKWWKWW',
-  'WWKWWKWW',
-  'WWWWWWWW',
-  'WWWKKWWW',
-  'WWWWWWWW',
-  'WW.WW.WW',
-]);
-const CAULDRON = sprite([
-  '..P..P.P..',
-  '.PPPPPPPP.',
-  'KKKKKKKKKK',
-  '.KKKKKKKK.',
-  'KKKKKKKKKK',
-  'KKKKKKKKKK',
-  '.KKKKKKKK.',
-  '..K....K..',
-]);
-const CAULDRON_BREW = CAULDRON.cells.filter(([, , c]) => c === 'P');
-const WREATH = sprite([
-  '...gPg...',
-  '.gPgRgPg.',
-  'gPg...gPg',
-  'Pg.....gP',
-  'gP.....Pg',
-  'Pg.....gP',
-  'gPg...gPg',
-  '.gPgRRPg.',
-  '...RRRR..',
-  '...R..R..',
-]);
-const STOCKINGS = ['R', 'P', 'B'].map((c) => sprite([
-  'WWWW..',
-  'WWWW..',
-  `${c}${c}${c}${c}..`,
-  `${c}W${c}${c}..`,
-  `${c}${c}${c}${c}..`,
-  `${c}${c}${c}${c}${c}.`,
-  `${c}${c}${c}${c}${c}${c}`,
-  `.${c}${c}${c}${c}${c}`,
-]));
-const POINSETTIA = sprite([
-  '..R.R.R..',
-  '.RRRYRRR.',
-  'RRgRRRgRR',
-  '.RRgRgRR.',
-  '..gRRRg..',
-  '...HHH...',
-  '...HHH...',
-  '....H....',
-]);
-const egg = (a, b) => sprite(['.' + a + a + '.', a + a + a + a, b + b + b + b, '.' + a + a + '.']);
-const EGGS = [egg('q', 'y'), egg('b', 'l'), egg('y', 'q'), egg('l', 'b'), egg('R', 'Y'), egg('B', 'W')];
-const BASKET = sprite([
-  '..HHHHHH..',
-  '.H......H.',
-  'H.qq.bb.yH',
-  'HqqqbbbyyH',
-  'HHHHHHHHHH',
-  'HDHDHDHDHH',
-  '.HHHHHHHH.',
-]);
-const CHOCOLATE_BUNNY = sprite([
-  '.D.D..',
-  '.D.D..',
-  '.DDD..',
-  '.DKDD.',
-  'DDDDD.',
-  'DDDDDD',
-  'DDDDDD',
-  '.DDDDD',
-  'RRRRRR',
-]);
-const SPRING_WREATH = sprite([
+// A GBA-style sprite: rows of keys looked up in `palette`, ringed by a
+// one-pixel `outline`, so it is two pixels wider and taller than its rows.
+// Rows can also be arrays of hex colours. Keys that are INK letters and not in
+// the palette stay letters (the candles' `E` wicks); keys in `bare` (wicks,
+// strings, steam) get no outline of their own.
+export function outlined(rows, palette, outline, bare = '') {
+  const w = rows[0].length;
+  const h = rows.length;
+  rows.forEach((r, i) => {
+    if (r.length !== w) throw new Error(`row ${i} is ${r.length} wide, not ${w}`);
+  });
+  const key = (x, y) => (y >= 0 && y < h && x >= 0 && x < w ? rows[y][x] : '.');
+  const solid = (x, y) => key(x, y) !== '.' && !bare.includes(key(x, y));
+  const cells = [];
+  for (let y = -1; y <= h; y++) {
+    for (let x = -1; x <= w; x++) {
+      const c = key(x, y);
+      if (c !== '.') {
+        const color = palette[c] ?? (c[0] === '#' || INK[c] ? c : null);
+        if (!color) throw new Error(`no colour for ${c}`);
+        cells.push([x + 1, y + 1, color]);
+      } else if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1)) {
+        cells.push([x + 1, y + 1, outline]);
+      }
+    }
+  }
+  return { cells, w: w + 2, h: h + 2 };
+}
+
+// A ramp as the keys h (glint), l, m, d, e (deep), for sprites drawn in one material.
+const tones = (r) => ({ h: r.hi, l: r.light, m: r.mid, d: r.dark, e: r.deep });
+
+// Colours the shared palette lacks: the flags' blues and the Easter pastels.
+const FLAG_BLUE = { hi: '#b0e8fc', light: '#48c0ee', mid: '#00a1de', dark: '#0078b0', deep: '#00547e', line: '#002a42' };
+const NAVY = { hi: '#8aa0d8', light: '#5470b4', mid: '#2f4a8a', dark: '#22366a', deep: '#18264c', line: '#0c1428' };
+const PASTEL_YELLOW = { hi: '#fffbe4', light: '#fff0a8', mid: '#f6e08a', dark: '#d8b858', deep: '#a88a38', line: '#54441a' };
+const PASTEL_BLUE = { hi: '#f0f8ff', light: '#cce2f8', mid: '#a9cdee', dark: '#7aa8d4', deep: '#4e7cac', line: '#243e5a' };
+const PASTEL_GREEN = { hi: '#f0fae8', light: '#d2efc6', mid: '#b5dfa6', dark: '#84bc74', deep: '#58904c', line: '#2a4824' };
+const BROWN = { hi: '#e0a878', light: '#c08050', mid: '#9a6b3f', dark: '#704a28', deep: '#523418', line: '#2e1a0a' };
+const CHOCOLATE = { hi: '#c89068', light: '#a06a40', mid: '#7a4a28', dark: '#5a3218', deep: '#42220e', line: '#241006' };
+const PASTRY = { hi: '#fae0a8', light: '#eebc6c', mid: '#d6944a', dark: '#ae6c2c', deep: '#844c1a', line: '#44260a' };
+
+// The INK letters seasons pick colours by (flags, pennants, presents, bulbs), as ramps.
+const RAMPS = {
+  R: RED, W: WHITE, c: FLAG_BLUE, N: NAVY, K: BLACK, Y: YELLOW, B: BLUE, P: GREEN, g: LEAF, A: METAL,
+  q: PINK, y: PASTEL_YELLOW, b: PASTEL_BLUE, l: PASTEL_GREEN, o: ORANGE, n: TERRACOTTA, v: PURPLE, H: BROWN,
+};
+
+const BAT = outlined([
+  'm.......m',
+  'ml.l.l.lm',
+  'mmlrlrlmm',
+  '.md.m.dm.',
+  '..d...d..',
+], { l: PURPLE.dark, m: PURPLE.deep, d: '#341c52', r: RED.light }, PURPLE.line);
+// A sheet ghost, the light on its top left.
+const GHOST = outlined([
+  '..hhlm..',
+  '.hllllm.',
+  'hlkllkmd',
+  'llkllkmd',
+  'llllmmmd',
+  'lllkkmmd',
+  'lmmmmmdd',
+  'md.mm.dd',
+], { ...tones(SNOW), k: '#2c2e4a' }, SNOW.line);
+// An iron cauldron with a green brew; the brew glows at night.
+const BREW = { H: '#f0ffc0', b: '#9be05a', G: '#56b03a' };
+const CAULDRON = outlined([
+  '..H..b.H..',
+  '.bGGbGGGb.',
+  'hlllllllld',
+  '.mllmmmmd.',
+  'mlmmmmmmdd',
+  'mlmmmmmmde',
+  '.mmmmmdde.',
+  '..e....e..',
+], { ...tones(DARK_METAL), ...BREW }, DARK_METAL.line);
+const BREW_COLORS = new Set(Object.values(BREW));
+const CAULDRON_BREW = { cells: CAULDRON.cells.filter(([, , c]) => BREW_COLORS.has(c)) };
+// Fir with berries and a red bow, hung on the door.
+const WREATH = outlined([
+  '...hlm...',
+  '.hlrlmrm.',
+  'hlm...mdm',
+  'lr.....dm',
+  'lm.....rd',
+  'mr.....dd',
+  'mdm...mdd',
+  '.mdrDrdd.',
+  '...rRD...',
+  '...R.D...',
+], { h: LEAF.hi, l: LEAF.light, m: LEAF.mid, d: LEAF.dark, r: RED.light, R: RED.mid, D: RED.dark }, LEAF.line);
+// Red, green and blue stockings with a fur cuff, a white heel and toe.
+const STOCKINGS = [RED, GREEN, BLUE].map((r) => outlined([
+  'hllm..',
+  'lmmd..',
+  'abbc..',
+  'abbc..',
+  'abbcc.',
+  'abbbhl',
+  'bbbclm',
+  '.cccmd',
+], { h: WHITE.hi, l: WHITE.light, m: WHITE.mid, d: WHITE.dark, a: r.light, b: r.mid, c: r.dark }, r.line));
+const POINSETTIA = outlined([
+  '..rr.rR..',
+  '.rhrRrRD.',
+  'rRRRyRRDD',
+  'lgRYyYRDd',
+  '.lgRRRDd.',
+  '..PPPPp..',
+  '...ppq...',
+  '...pqq...',
+], {
+  r: RED.light, h: RED.hi, R: RED.mid, D: RED.dark, y: YELLOW.light, Y: GOLD.mid,
+  l: LEAF.light, g: LEAF.mid, d: LEAF.dark, P: TERRACOTTA.light, p: TERRACOTTA.mid, q: TERRACOTTA.dark,
+}, '#3a1410');
+// Painted eggs: a top colour and a band of another.
+const egg = (top, band) => outlined([
+  '.la.',
+  'laab',
+  'BBBC',
+  'aabc',
+  '.bc.',
+], { l: top.hi, a: top.light, b: top.mid, c: top.dark, B: band.mid, C: band.dark }, top.line);
+const EGGS = [
+  egg(PINK, PASTEL_YELLOW), egg(PASTEL_BLUE, PASTEL_GREEN), egg(PASTEL_YELLOW, PINK),
+  egg(PASTEL_GREEN, PASTEL_BLUE), egg(RED, YELLOW), egg(BLUE, WHITE),
+];
+const BASKET = outlined([
+  '..hlllll..',
+  '.l......d.',
+  'l.pp.bb.yd',
+  'lpPPbBByYd',
+  'hlllllllmd',
+  'lmdmdmdmde',
+  '.dededede.',
+], { ...tones(WOOD), p: PINK.light, P: PINK.mid, b: BLUE.light, B: BLUE.mid, y: YELLOW.light, Y: YELLOW.mid }, WOOD.line);
+const CHOCOLATE_BUNNY = outlined([
+  '.h.l..',
+  '.l.m..',
+  '.lhm..',
+  '.lkmm.',
+  'hllmm.',
+  'lmmmmd',
+  'lmmmdd',
+  '.mmddd',
+  'rRRYRD',
+], { ...tones(CHOCOLATE), k: CHOCOLATE.line, r: RED.light, R: RED.mid, D: RED.dark, Y: GOLD.light }, CHOCOLATE.line);
+const SPRING_WREATH = outlined([
   '...lql...',
-  '.lPlylPl.',
-  'lPq...qPl',
-  'Pl.....lP',
-  'yP.....Py',
-  'Pl.....lP',
-  'lPq...qPl',
-  '.lPlblPl.',
-  '...lPl...',
-]);
+  '.lmlylmd.',
+  'lmq...qmd',
+  'ml.....dm',
+  'ym.....my',
+  'ml.....dd',
+  'lmq...qdd',
+  '.dmdbdmd.',
+  '...dqd...',
+], { l: LEAF.light, m: LEAF.mid, d: LEAF.dark, q: PINK.mid, y: YELLOW.light, b: BLUE.light }, LEAF.line);
 // A poster of the big wheel, with the flag's colours.
-const FOUER_POSTER = sprite([
-  'KKKKKKKKKKKK',
-  'KWWWWWWWWWWK',
-  'KWWWKKKKWWWK',
-  'KWWKWWKWKWWK',
-  'KWKWRWKWYWKK',
-  'KWKKKKKKKKWK',
-  'KWKWcWKWRWKK',
-  'KWWKWWKWKWWK',
-  'KWWWKKKKWWWK',
-  'KWWWWKKWWWWK',
-  'KWWWKWWKWWWK',
-  'KRRRRRRRRRRK',
-  'KWWWWWWWWWWK',
-  'KccccccccccK',
-  'KKKKKKKKKKKK',
-]);
-const BALLOONS = sprite([
-  '.RR.....',
-  'RRRR.cc.',
-  'RRRRcccc',
-  '.RR.cccc',
-  '..K..cc.',
-  '..K.YYK.',
-  '..KYYYYK',
-  '...KYYK.',
-  '...K.KK.',
-  '...KKK..',
-  '....K...',
-  '...HHH..',
-]);
-const TEDDY = sprite([
-  'HH..HH',
-  'HHHHHH',
-  '.HKHK.',
-  '.HHMH.',
-  'HHHHHH',
-  'HHMMHH',
-  '.HHHH.',
-  'HH..HH',
-]);
-// Live bunnies, facing right: sitting, and stretched mid-hop. X is the coat.
+const FOUER_POSTER = outlined([
+  'FFFFFFFFFFFf',
+  'Fhsssssssssf',
+  'Fsssbbbbsssf',
+  'Fssbssbsbssf',
+  'FsbsRsbsYsbf',
+  'Fsbbbbbbbbsf',
+  'FsbscsbsRsbf',
+  'Fssbssbsbssf',
+  'Fsssbbbbsssf',
+  'Fssssbbssssf',
+  'FgggbggbGGGf',
+  'FRRRRRRRRRRf',
+  'FWWWWWWWWWWf',
+  'Fccccccccccf',
+  'ffffffffffff',
+], {
+  F: WOOD.mid, f: WOOD.deep, h: SCREEN.hi, s: SCREEN.light, b: NAVY.light, R: RED.mid, Y: YELLOW.mid,
+  c: FLAG_BLUE.mid, g: LEAF.light, G: LEAF.mid, W: WHITE.light,
+}, WOOD.line);
+const BALLOONS = outlined([
+  '.rR.....',
+  'rhRD.bB.',
+  'rRRDbiBn',
+  '.DD.bBBn',
+  '..s..nn.',
+  '..s.jyY.',
+  '..syyYYz',
+  '...sYYz.',
+  '...s.zs.',
+  '...s.s..',
+  '....ss..',
+  '...wWW..',
+], {
+  h: RED.hi, r: RED.light, R: RED.mid, D: RED.dark, i: BLUE.hi, b: BLUE.light, B: BLUE.mid, n: BLUE.dark,
+  j: YELLOW.hi, y: YELLOW.light, Y: YELLOW.mid, z: YELLOW.dark, s: '#8a8070', w: WOOD.mid, W: WOOD.dark,
+}, '#3a2420', 's');
+const TEDDY = outlined([
+  'ld..ld',
+  'lhllmd',
+  '.lkmk.',
+  '.lppm.',
+  'hllmmd',
+  'lmppmd',
+  '.lmmd.',
+  'lm..md',
+], { h: BROWN.hi, l: BROWN.light, m: BROWN.mid, d: BROWN.dark, p: '#f0d0a0', k: BROWN.line }, BROWN.line);
+// Live bunnies, facing right: sitting, and stretched mid-hop. l, m, d are the
+// coat, t the tail.
 const BUNNY_SIT = [
-  '......XX.',
-  '......XX.',
-  '.....XXXX',
-  '.....XKXX',
-  '.XXXXXXX.',
-  'TXXXXXXX.',
-  '.XXXXXX..',
-  '..X..XX..',
+  '......lm.',
+  '......lm.',
+  '.....llmd',
+  '.....lkmd',
+  '.llllmmm.',
+  'tlmmmmmd.',
+  '.mmmmmdd.',
+  '..d..dd..',
 ];
 const BUNNY_HOP = [
-  '.......XX',
-  '......XX.',
-  '.....XXXX',
-  '.XXXXXKXX',
-  'TXXXXXXX.',
-  '.XXXXXX..',
-  'XX.....X.',
+  '.......lm',
+  '......lm.',
+  '.....llmd',
+  '.lllllkmd',
+  'tlmmmmmd.',
+  '.mmmmmd..',
+  'dd.....d.',
   '.........',
 ];
-const COATS = [['W', 'L'], ['H', 'W'], ['G', 'W'], ['O', 'W'], ['D', 'W'], ['A', 'W']];
-const bunny = (rows, coat, tail) => sprite(rows.map((r) => r.replaceAll('X', coat).replaceAll('T', tail)));
+const COATS = [
+  [WHITE, '#c9c5b9'], [BROWN, '#ffffff'], [{ light: '#b4b0a8', mid: '#8f8b82', dark: '#68645c', line: '#34322e' }, '#ffffff'],
+  [{ light: '#ecc088', mid: '#d1a06a', dark: '#a87848', line: '#4a3018' }, '#ffffff'], [CHOCOLATE, '#ffffff'],
+  [{ light: '#dcd8cc', mid: '#b8b3a7', dark: '#8e897e', line: '#46423a' }, '#ffffff'],
+];
+const bunny = (rows, coat, tail) => outlined(rows, { l: coat.light, m: coat.mid, d: coat.dark, t: tail, k: '#2a1810' }, coat.line);
 const BUNNIES = COATS.map(([coat, tail]) => ({ sit: bunny(BUNNY_SIT, coat, tail), hop: bunny(BUNNY_HOP, coat, tail) }));
-const SPIDER = [sprite(['K.K.K', '.KKK.', 'K.K.K']), sprite(['.K.K.', 'KKKKK', '.K.K.'])];
-const LITTLE_GHOST = sprite([
-  '.WWWW.',
-  'WWWWWW',
-  'WKWWKW',
-  'WWWWWW',
-  'WWKKWW',
-  'WWWWWW',
-  'W.WW.W',
-]);
+// Small, so no outline: dark legs, a shaded body, a red eye.
+const SPIDER_INK = { k: '#2c2236', b: '#54406a', h: '#8a74a4', r: '#e04040' };
+const SPIDER = [sprite(['k.k.k', '.hbr.', 'k.k.k'], SPIDER_INK), sprite(['.k.k.', 'khbrk', '.k.k.'], SPIDER_INK)];
+const GHOST_ROWS = [
+  '.hllm.',
+  'hllllm',
+  'lfllfm',
+  'llllmd',
+  'llffmd',
+  'lmmmmd',
+  'm.md.d',
+];
+const LITTLE_GHOST = outlined(GHOST_ROWS, { h: SNOW.hi, l: SNOW.light, m: SNOW.mid, d: SNOW.dark, f: '#3a3c5a' }, SNOW.line);
 // Frightened, like the ghosts of Pac-Man: blue with a wavy mouth, flashing
 // white just before it calms down.
 const SCARED_ROWS = [
-  '.BBBB.',
-  'BBBBBB',
-  'BWBBWB',
-  'BBBBBB',
-  'BBWBWB',
-  'BWBWBB',
-  'B.BB.B',
+  '.hllm.',
+  'hllllm',
+  'lfllfm',
+  'llllmd',
+  'llflfd',
+  'lflfmd',
+  'm.md.d',
 ];
-const SCARED_GHOST = sprite(SCARED_ROWS);
-const SCARED_FLASH = sprite(SCARED_ROWS.map((r) => r.replace(/[BW]/g, (c) => (c === 'B' ? 'W' : 'R'))));
+const SCARED_GHOST = outlined(SCARED_ROWS, { h: BLUE.light, l: BLUE.mid, m: BLUE.dark, d: BLUE.deep, f: '#ffd0c0' }, BLUE.line);
+const SCARED_FLASH = outlined(SCARED_ROWS, { h: WHITE.hi, l: WHITE.light, m: WHITE.mid, d: WHITE.dark, f: RED.mid }, WHITE.line);
 const flipped = (s) => ({ ...s, cells: s.cells.map(([x, y, c]) => [s.w - 1 - x, y, c]) });
 
 // National days: the flag's three colours, and whether its bands are vertical.
@@ -195,35 +281,44 @@ export const FLAGS = {
   'fete-be': { colors: ['K', 'Y', 'R'], vertical: true },
   'fete-de': { colors: ['K', 'R', 'Y'], vertical: false },
 };
-const flag = ({ colors, vertical }) => sprite(Array.from({ length: 6 }, (_, y) =>
-  Array.from({ length: 9 }, (_, x) => colors[vertical ? Math.floor(x / 3) : Math.floor(y / 2)]).join('')));
-const MASK = sprite([
-  'v.......v',
-  'vvvvvvvvv',
-  'vvKvvvKvv',
-  '.vvvYvvv.',
-  '..v...v..',
-]);
-const BOOT = sprite([
-  '.Y.R.',
-  'YKKKR',
-  '.KKK.',
-  '.KKK.',
-  '.KKKK',
-  'KKKKKK',
-]);
+// A waving flag: light along its top, a fold darker, a crest lighter.
+const flag = ({ colors, vertical }) => outlined(Array.from({ length: 6 }, (_, y) => Array.from({ length: 9 }, (_, x) => {
+  const r = RAMPS[colors[vertical ? Math.floor(x / 3) : Math.floor(y / 2)]];
+  if (y === 0 || x === 1) return r.light;
+  if (y === 5 || x === 5 || x === 6) return r.dark;
+  return r.mid;
+})), {}, '#2a2420');
+const MASK = outlined([
+  'h.......m',
+  'hllllmmmd',
+  'llkllmkmd',
+  '.lmmYmmd.',
+  '..m...d..',
+], { ...tones(PURPLE), k: BLACK.mid, Y: GOLD.light }, PURPLE.line);
+// A boot filled with mandarins and sweets.
+const BOOT = outlined([
+  '.oOrR..',
+  'hlllmd.',
+  '.lmmd..',
+  '.lmmd..',
+  '.lmmmd.',
+  'lmmmmmd',
+  'deeeeee',
+], { ...tones(BLACK), o: ORANGE.light, O: ORANGE.mid, r: RED.light, R: RED.mid }, BLACK.line);
 // The Kleeschen's brioche man, a Boxemännchen.
-const BREAD_MAN = sprite([
-  '..OO..',
-  '.OKOK.',
-  '.OOOO.',
-  'OOOOOO',
-  '.OYOO.',
-  '.OOOO.',
-  '.O..O.',
-]);
+const BREAD_ROWS = [
+  '..hl..',
+  '.lkmk.',
+  '.lmmd.',
+  'hlmmmd',
+  '.lwmd.',
+  '.lmmd.',
+  '.m..d.',
+];
+const BREAD = { ...tones(PASTRY), k: '#3a1c10', w: '#ffffff' };
+const BREAD_MAN = outlined(BREAD_ROWS, BREAD, PASTRY.line);
 // Presents: rectangular boxes tied with a ribbon and a bow, stacked two or
-// three high, the biggest at the bottom.
+// three high, the biggest at the bottom; each box shows its lid in light tones.
 const WRAPS = [['R', 'Y'], ['B', 'W'], ['P', 'R'], ['Y', 'R'], ['v', 'Y'], ['c', 'W'], ['q', 'R'], ['W', 'R']];
 export function giftStack(random, layers = 2 + Math.floor(random() * 2), widest = 9 + Math.floor(random() * 4)) {
   const boxes = [];
@@ -236,28 +331,42 @@ export function giftStack(random, layers = 2 + Math.floor(random() * 2), widest 
   const width = boxes[0].w;
   const height = boxes.reduce((sum, b) => sum + b.h, 0) + 2;
   const grid = Array.from({ length: height }, () => Array(width).fill('.'));
+  const set = (y, x, c) => {
+    if (grid[y]?.[x] !== undefined) grid[y][x] = c;
+  };
   let bottom = height;
   for (const { w: bw, h, wrap: [body, ribbon], shift } of boxes) {
+    const [B, R] = [RAMPS[body], RAMPS[ribbon]];
     const left = Math.max(0, Math.min(width - bw, Math.floor((width - bw) / 2) + shift));
     const mid = left + Math.floor(bw / 2);
-    for (let y = bottom - h; y < bottom; y++) {
-      for (let x = left; x < left + bw; x++) grid[y][x] = x === mid || y === bottom - h + 1 ? ribbon : body;
+    const top = bottom - h;
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < left + bw; x++) {
+        const lid = y === top;
+        const last = y === bottom - 1;
+        const edge = x === left ? 'light' : x === left + bw - 1 ? 'dark' : 'mid';
+        let c = lid ? (x === left ? B.hi : B.light) : last ? B.deep : B[edge];
+        if (x === mid || y === top + 1) c = lid ? R.light : last ? R.dark : x === left + bw - 1 ? R.dark : R.mid;
+        grid[y][x] = c;
+      }
     }
-    bottom -= h;
+    bottom = top;
   }
-  // The bow on the top box.
+  // The bow on the top box: two loops and a knot.
   const top = boxes[boxes.length - 1];
+  const R = RAMPS[top.wrap[1]];
   const topLeft = Math.max(0, Math.min(width - top.w, Math.floor((width - top.w) / 2) + top.shift));
   const mid = topLeft + Math.floor(top.w / 2);
   const bowRow = bottom - 1;
-  for (const dx of [-1, 1]) if (grid[bowRow][mid + dx] !== undefined) grid[bowRow][mid + dx] = top.wrap[1];
-  if (bowRow - 1 >= 0) {
-    if (grid[bowRow - 1][mid - 2] !== undefined) grid[bowRow - 1][mid - 2] = top.wrap[1];
-    if (grid[bowRow - 1][mid + 2] !== undefined) grid[bowRow - 1][mid + 2] = top.wrap[1];
-  }
-  const rows = grid.map((r) => r.join(''));
-  while (rows.length && /^\.+$/.test(rows[0])) rows.shift();
-  return sprite(rows);
+  set(bowRow, mid - 1, R.mid);
+  set(bowRow, mid, R.dark);
+  set(bowRow, mid + 1, R.mid);
+  set(bowRow - 1, mid - 2, R.light);
+  set(bowRow - 1, mid - 1, R.hi);
+  set(bowRow - 1, mid + 1, R.light);
+  set(bowRow - 1, mid + 2, R.mid);
+  while (grid.length && grid[0].every((c) => c === '.')) grid.shift();
+  return outlined(grid, {}, '#2c2030');
 }
 // A fixed pile under every Christmas tree (a seeded sequence, the same each time).
 const pileRandom = (() => {
@@ -291,56 +400,78 @@ function sag(x0, x1, top, u) {
   };
 }
 
+// A pennant per colour letter, cut from cloth lit from the top left.
+const pennants = {};
+const pennant = (c) => (pennants[c] ??= outlined([
+  'hlmmd',
+  '.lmd.',
+  '.lmd.',
+  '..d..',
+], tones(RAMPS[c]), RAMPS[c].line));
+const TWINE = '#5a4632';
+
 // Pennants on a string, with now and then a paper bat or a painted egg.
 function pennantGarland(g, x0, x1, top, { p, u }, colors, special) {
   const line = sag(x0, x1, top + u(6), u);
-  g.fillStyle = INK.K;
+  g.fillStyle = TWINE;
   for (let x = x0; x < x1; x += p) g.fillRect(Math.round(x), Math.round(line.y(x)), p, Math.max(1, p / 2));
   let i = 0;
   for (let x = x0 + u(14); x < x1 - u(14); x += u(38), i++) {
     const y = Math.round(line.y(x));
-    if (special && i % 4 === 3) {
-      const s = special(i);
-      drawSprite(g, s, x - (s.w * p) / 2, y, p);
-      continue;
-    }
-    g.fillStyle = INK[colors[i % colors.length]];
-    for (let r = 0; r < 4; r++) {
-      const half = 2 - Math.floor(r / 2);
-      g.fillRect(Math.round(x - half * p), y + r * p, (2 * half + 1) * p, p);
-    }
+    const s = special && i % 4 === 3 ? special(i) : pennant(colors[i % colors.length]);
+    drawSprite(g, s, x - (s.w * p) / 2, y - p, p);
   }
 }
 
+// A red bow at each hook of the Christmas garland.
+const BOW = outlined(['hr.rD', 'rRkRD', '.r.D.'], { h: RED.hi, r: RED.light, R: RED.mid, D: RED.dark, k: RED.deep }, RED.line);
+
+// A fir garland: tufts above and below a thick rope of needles, lit from above.
 function christmasGarland(g, x0, x1, top, { p, u }, now) {
   const line = sag(x0, x1, top + u(6), u);
-  for (let x = x0; x < x1; x += p) {
+  for (let x = x0, i = 0; x < x1; x += p, i++) {
     const y = Math.round(line.y(x));
-    g.fillStyle = INK.g;
-    g.fillRect(Math.round(x), y, p, 2 * p);
-    g.fillStyle = INK.P;
-    if ((x / p) % 3 < 1) g.fillRect(Math.round(x), y - p, p, p);
+    const rx = Math.round(x);
+    g.fillStyle = LEAF.line;
+    if (i % 2 === 0) g.fillRect(rx, y - 2 * p, p, p);
+    g.fillRect(rx, y + 2 * p, p, p);
+    g.fillStyle = i % 2 === 0 ? LEAF.light : LEAF.mid;
+    g.fillRect(rx, y - p, p, p);
+    g.fillStyle = i % 4 === 0 ? LEAF.hi : LEAF.light;
+    g.fillRect(rx, y, p, p);
+    g.fillStyle = i % 3 === 0 ? LEAF.deep : LEAF.dark;
+    g.fillRect(rx, y + p, p, p);
+    if (i % 2) {
+      g.fillStyle = LEAF.mid;
+      g.fillRect(rx, y - 2 * p, p, p);
+    }
   }
-  for (const x of line.hooks) {
-    g.fillStyle = INK.R;
-    g.fillRect(Math.round(x - p), Math.round(line.y(x)) - p, 3 * p, 2 * p);
-  }
+  for (const x of line.hooks) drawSprite(g, BOW, x - (BOW.w * p) / 2, Math.round(line.y(x)) - 2 * p, p);
   drawBulbs(g, christmasBulbs(x0, x1, line, p, u), p, now);
 }
 
-function christmasBulbs(x0, x1, line, p, u, colors = BULB_COLORS, below = 2) {
+function christmasBulbs(x0, x1, line, p, u, colors = BULB_COLORS, below = 3) {
   const bulbs = [];
   for (let x = x0 + u(10), i = 0; x < x1 - u(6); x += u(20), i++) bulbs.push([Math.round(x), Math.round(line.y(x)) + below * p, colors[i % colors.length]]);
   return bulbs;
 }
 
 // Bulbs blink, a third of them off at a time; `fast` makes them chase like a
-// funfair's.
+// funfair's. Each is two pixels tall, its glint on top; Christmas ones hang
+// from a dark socket.
 function drawBulbs(ctx, bulbs, p, now, fast = false) {
   const step = Math.floor(now / (fast ? 220 : 700));
   bulbs.forEach(([x, y, c], i) => {
-    ctx.fillStyle = (i + step) % 3 === 0 ? INK.G : INK[c];
-    ctx.fillRect(x, y, p, p + (fast ? p : 0));
+    const r = RAMPS[c];
+    const on = (i + step) % 3 !== 0;
+    if (!fast) {
+      ctx.fillStyle = LEAF.line;
+      ctx.fillRect(x, y - p, p, p);
+    }
+    ctx.fillStyle = on ? r.hi : r.dark;
+    ctx.fillRect(x, y, p, p);
+    ctx.fillStyle = on ? r.mid : r.deep;
+    ctx.fillRect(x, y + p, p, p);
   });
 }
 
@@ -393,8 +524,8 @@ export function seasonWall(g, env, { x0, x1, top, wall, door, spot }) {
       // A sheet ghost hanging from the ceiling.
       const gx = Math.round(spot.x - (GHOST.w * p) / 2);
       const gy = Math.round(wall - u(58));
-      g.fillStyle = INK.G;
-      g.fillRect(Math.round(spot.x), top, Math.max(1, p / 2), gy - top);
+      g.fillStyle = TWINE;
+      g.fillRect(Math.round(spot.x), top, Math.max(1, p / 2), gy - top + p);
       drawSprite(g, GHOST, gx, gy, p);
     }
   } else if (season === 'noel') {
@@ -402,25 +533,30 @@ export function seasonWall(g, env, { x0, x1, top, wall, door, spot }) {
     const to = x1 - u(20);
     env.walls.push((ctx, now) => christmasGarland(ctx, from, to, top, env, now));
     bulbGlows(env, christmasBulbs(from, to, sag(from, to, top + u(6), u), p, u), false);
-    if (door) drawSprite(g, WREATH, door.left + 1.5 * p, door.top + p, p);
-    if (spot && spot.w >= u(70)) {
-      // Three stockings on a little rail.
+    if (door) drawSprite(g, WREATH, door.left + 0.5 * p, door.top + p, p);
+    if (spot && spot.w >= u(96)) {
+      // Three stockings on a little wooden rail, its knobs at both ends.
       const railY = Math.round(wall - u(56));
-      const width = u(66);
-      g.fillStyle = INK.D;
-      g.fillRect(Math.round(spot.x - width / 2), railY, Math.round(width), p);
-      STOCKINGS.forEach((s, i) => drawSprite(g, s, spot.x - width / 2 + u(4) + i * u(22), railY + p, p));
+      const width = u(90);
+      const railX = Math.round(spot.x - width / 2);
+      g.fillStyle = WOOD.line;
+      g.fillRect(railX - p, railY - p, Math.round(width) + 2 * p, 3 * p);
+      g.fillStyle = WOOD.mid;
+      g.fillRect(railX, railY, Math.round(width), p);
+      g.fillStyle = WOOD.light;
+      g.fillRect(railX, railY, Math.round(width), Math.max(1, Math.round(p / 2)));
+      STOCKINGS.forEach((s, i) => drawSprite(g, s, railX + u(4) + i * u(27), railY + p, p));
     }
   } else if (season === 'paques') {
     env.walls.push((ctx) => pennantGarland(ctx, x0 + u(30), x1 - u(30), top, env, PENNANTS.paques, (i) => EGGS[i % EGGS.length]));
-    if (door) drawSprite(g, SPRING_WREATH, door.left + 1.5 * p, door.top + p, p);
+    if (door) drawSprite(g, SPRING_WREATH, door.left + 0.5 * p, door.top + p, p);
     if (spot) {
       // Painted eggs hanging from the ceiling at three heights.
       [-1, 0, 1].forEach((k, i) => {
         const ex = Math.round(spot.x + k * u(16));
         const ey = Math.round(wall - u(70) + i % 2 * u(14) + (k === 0 ? u(8) : 0));
-        g.fillStyle = INK.G;
-        g.fillRect(ex + p, top, Math.max(1, p / 2), ey - top);
+        g.fillStyle = TWINE;
+        g.fillRect(Math.round(ex + 2.75 * p), top, Math.max(1, p / 2), ey - top + p);
         drawSprite(g, EGGS[i + 1], ex, ey, p);
       });
     }
@@ -432,8 +568,10 @@ export function seasonWall(g, env, { x0, x1, top, wall, door, spot }) {
       const f = flag(FLAGS[season]);
       const fx = Math.round(spot.x - (f.w * p) / 2);
       const fy = Math.round(wall - u(80));
-      g.fillStyle = INK.D;
+      g.fillStyle = WOOD.dark;
       g.fillRect(fx - p, fy, p, u(56));
+      g.fillStyle = GOLD.light;
+      g.fillRect(fx - p, fy - p, p, p);
       drawSprite(g, f, fx, fy, p);
     }
   } else if (season === 'fouer') {
@@ -447,10 +585,20 @@ export function seasonWall(g, env, { x0, x1, top, wall, door, spot }) {
 
 // Snow piled on a window's sill and lower corners.
 export function snowSill(g, left, top, model, p) {
-  const bottom = top + (model.h - 1) * p;
-  g.fillStyle = '#ffffff';
-  g.fillRect(Math.round(left - p), Math.round(bottom), (model.w + 2) * p, p);
-  for (let x = 0; x < model.w; x += 5) g.fillRect(Math.round(left + x * p), Math.round(bottom - p), 2 * p, p);
+  const bottom = Math.round(top + (model.h - 1) * p);
+  const x0 = Math.round(left - p);
+  g.fillStyle = SNOW.light;
+  g.fillRect(x0, bottom, (model.w + 2) * p, p);
+  g.fillStyle = SNOW.dark;
+  g.fillRect(x0, bottom + p, (model.w + 2) * p, Math.max(1, Math.round(p / 2)));
+  // Drifts: a glint on the left, shade on the right.
+  for (let x = 0; x < model.w; x += 5) {
+    const dx = Math.round(left + x * p);
+    g.fillStyle = SNOW.hi;
+    g.fillRect(dx, bottom - p, p, p);
+    g.fillStyle = SNOW.mid;
+    g.fillRect(dx + p, bottom - p, p, p);
+  }
 }
 
 // Things on the floor: a bubbling cauldron, or poinsettias. `place(s)` finds
@@ -459,7 +607,8 @@ export function snowSill(g, left, top, model, p) {
 function confetti(g, area, p, colors) {
   const n = Math.round(((area.x1 - area.x0) * (area.y1 - area.y0)) / (p * p * 900));
   for (let i = 0; i < n; i++) {
-    g.fillStyle = INK[colors[i % colors.length]];
+    const r = RAMPS[colors[i % colors.length]];
+    g.fillStyle = i % 3 ? r.mid : r.light;
     g.fillRect(Math.round(area.x0 + Math.random() * (area.x1 - area.x0)), Math.round(area.y0 + Math.random() * (area.y1 - area.y0)), p, Math.max(1, p / 2));
   }
 }
@@ -472,7 +621,7 @@ export function seasonFloor(env, place, g, area) {
     const at = place(CAULDRON);
     if (at) {
       props.push({ base: Math.round(at.top + CAULDRON.h * p), draw: (ctx) => drawSprite(ctx, CAULDRON, at.left, at.top, p) });
-      glows.push({ cells: CAULDRON_BREW, left: at.left, top: at.top, p, x: at.left + 5 * p, y: at.top + p, r: 9, box: { x: at.left, y: at.top, w: CAULDRON.w * p, h: CAULDRON.h * p } });
+      glows.push({ draw: (ctx) => drawSprite(ctx, CAULDRON_BREW, at.left, at.top, p), left: at.left, top: at.top, p, x: at.left + 6 * p, y: at.top + 2 * p, r: 9, box: { x: at.left, y: at.top, w: CAULDRON.w * p, h: CAULDRON.h * p } });
     }
     const candles = place(CANDLES.halloween);
     if (candles) {
@@ -565,8 +714,8 @@ function bunnies(env, area, n) {
         const up = w.moving ? Math.sin(Math.PI * phase) * u(8) : 0;
         const s = w.moving && phase > 0.15 && phase < 0.85 ? look.hop : look.sit;
         const shown = w.dir < 0 ? flipped(s) : s;
-        ctx.fillStyle = 'rgb(61 57 41 / 0.1)';
-        ctx.fillRect(Math.round(w.x - 3 * p), Math.round(w.y), 6 * p, p);
+        ctx.fillStyle = 'rgb(60 40 20 / 0.22)';
+        ctx.fillRect(Math.round(w.x - 3 * p), Math.round(w.y - p / 2), 6 * p, p);
         drawSprite(ctx, shown, w.x - (s.w * p) / 2, w.y - s.h * p - up, p);
       },
     });
@@ -719,14 +868,20 @@ export function wallSpiders(env, x0, x1, top, wall) {
 
 // A toy train running round the Christmas tree and its presents: the track on
 // the floor, three cars sorted with the tree as they pass behind or in front.
+const car = (r, rows) => outlined(rows, { ...tones(r), k: BLACK.mid, w: BLACK.light }, r.line);
+const TRAIN = [
+  car(RED, ['.kk..', '.kklm', 'hllmd', 'lmmmd', '.w.w.']),
+  car(BLUE, ['hlmd', 'lmmd', 'w..w']),
+  car(YELLOW, ['hlmd', 'lmmd', 'w..w']),
+];
 export function treeTrain(g, env, cx, cy, rx, ry) {
   const { p, props } = env;
-  g.fillStyle = INK.G;
-  for (let a = 0; a < Math.PI * 2; a += 0.12) {
+  // Rails in steel, on wooden sleepers.
+  for (let a = 0, i = 0; a < Math.PI * 2; a += 0.12, i++) {
+    g.fillStyle = i % 3 ? METAL.dark : WOOD.dark;
     g.fillRect(Math.round(cx + rx * Math.cos(a)), Math.round(cy + ry * Math.sin(a)), p, Math.max(1, p / 2));
   }
-  const cars = [['R', 4], ['B', 3], ['Y', 3]];
-  cars.forEach(([color, w], k) => {
+  TRAIN.forEach((s, k) => {
     const at = () => {
       const a = performance.now() / 1600 - k * 0.42;
       return { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) };
@@ -735,14 +890,7 @@ export function treeTrain(g, env, cx, cy, rx, ry) {
       get base() { return Math.round(at().y + p); },
       draw(ctx) {
         const { x, y } = at();
-        const left = Math.round(x - (w * p) / 2);
-        const top = Math.round(y - 3 * p);
-        ctx.fillStyle = INK[color];
-        ctx.fillRect(left, top, w * p, 2 * p);
-        if (k === 0) ctx.fillRect(left + p, top - p, p, p); // chimney
-        ctx.fillStyle = INK.K;
-        ctx.fillRect(left, top + 2 * p, p, p);
-        ctx.fillRect(left + (w - 1) * p, top + 2 * p, p, p);
+        drawSprite(ctx, s, x - (s.w * p) / 2, y - (s.h - 1) * p, p);
       },
     });
   });
@@ -817,33 +965,41 @@ export function flicker(now, seed) {
 // glows so they light up in the evening and switch on and off with a click.
 const CANDLES = {
   // Purple, orange and cream pillars on a tray, by the cauldron's side.
-  halloween: sprite([
+  halloween: outlined([
     '.E.........',
-    'vvv........',
-    'vvv...E....',
-    'vvv..ooo...',
-    'vvv..ooo.E.',
-    'vvv..ooowww',
-    'vvv..ooowww',
-    'GGGGGGGGGGG',
-  ]),
+    '412........',
+    '123...E....',
+    '123..856...',
+    '123..567.E.',
+    '123..567dab',
+    '123..567abc',
+    'hsssssssssT',
+  ], {
+    4: PURPLE.hi, 1: PURPLE.light, 2: PURPLE.mid, 3: PURPLE.dark,
+    8: ORANGE.hi, 5: ORANGE.light, 6: ORANGE.mid, 7: ORANGE.dark,
+    d: WHITE.hi, a: PAPER.light, b: PAPER.mid, c: PAPER.dark,
+    h: METAL.hi, s: METAL.mid, T: METAL.dark,
+  }, '#2a1a30', 'E'),
 };
-// One candle on each side of the dish.
+// One candle on each side of the dish: wax, then its holder.
+const tableCandle = (wax, holder) => outlined(['.E.', 'hlm', 'lmd', 'lmd', 'xyz'], {
+  h: wax.hi, l: wax.light, m: wax.mid, d: wax.dark, ...holder,
+}, wax.line, 'E');
 const TABLE_CANDLES = {
-  halloween: sprite(['.E.', '.v.', '.v.', '.v.', 'GGG']),
-  noel: sprite(['.E.', '.R.', '.R.', '.R.', 'gRg']),
-  hiver: sprite(['.E.', '.W.', '.W.', '.W.', 'AAA']),
+  halloween: tableCandle(PURPLE, { x: DARK_METAL.light, y: DARK_METAL.mid, z: DARK_METAL.dark }),
+  noel: tableCandle(RED, { x: LEAF.light, y: RED.mid, z: LEAF.dark }),
+  hiver: tableCandle(WHITE, { x: METAL.light, y: METAL.mid, z: METAL.dark }),
 };
 
 // A flame on each wick: one to three pixels tall as it flickers, its tip
-// leaning aside when it flares.
+// leaning aside when it flares; orange at the base, a pale yellow tip.
 function drawFlames(ctx, wicks, p, now) {
   for (const w of wicks) {
     const f = flicker(now, w.seed);
     const tall = f < 0.7 ? 1 : f > 1.05 ? 3 : 2;
     const lean = tall === 3 ? Math.sign(Math.sin(now / 170 + w.seed)) * p : 0;
     for (let k = 0; k < tall; k++) {
-      ctx.fillStyle = INK[tall === 1 ? 'o' : k === tall - 1 ? 'y' : 'Y'];
+      ctx.fillStyle = tall === 1 ? ORANGE.mid : k === tall - 1 ? YELLOW.hi : k === 0 ? ORANGE.light : YELLOW.light;
       ctx.fillRect(Math.round(w.x + (k === 2 ? lean : 0)), Math.round(w.y - (k + 1) * p), p, p);
     }
   }
@@ -865,135 +1021,153 @@ function candleGlow(env, spots, r) {
 }
 
 // ---- On the tables: the feast's speciality, or the season's.
+const PLATE = { w: WHITE.light, W: WHITE.dark };
+const STEAM = '#eef2f8';
 const FOOD = {
   // Champagne and flutes.
-  'nouvel-an': sprite([
-    '...g.......',
+  'nouvel-an': outlined([
+    '...y.......',
     '...Y.......',
-    '..ggg......',
-    '..ggg.W..W.',
-    '..gYg.Y..Y.',
-    '..ggg.Y..Y.',
-    '..ggg..W..W',
-    '..ggg.WWW.W',
-  ]),
+    '..lmd......',
+    '..hmd.wa.wa',
+    '..yYd.cb.cb',
+    '..lmd.cb.cb',
+    '..lmd..s..s',
+    '..ddd.ss.ss',
+  ], {
+    h: '#7ad090', l: '#3a8a50', m: '#22603a', d: '#143c24', y: GOLD.light, Y: GOLD.mid,
+    w: GLASS.hi, a: GLASS.mid, c: '#f8e070', b: '#e0b840', s: GLASS.dark,
+  }, '#1e2a24'),
   // Rieslingspaschtéit, the Riesling pie.
-  'fete-lu': sprite([
-    '.OOOOOOOOO.',
-    'ODODODODODO',
-    'OOOOOOOOOOO',
-    'OMOMOMOMOMO',
-    '.WWWWWWWWW.',
-  ]),
+  'fete-lu': outlined([
+    '.hlllllllm.',
+    'lklklklklkd',
+    'lmmmmmmmmmd',
+    'pPpPpPpPpPq',
+    '.wwwwwwwwW.',
+  ], { h: PASTRY.hi, l: PASTRY.light, m: PASTRY.mid, d: PASTRY.dark, k: PASTRY.deep, p: PASTRY.light, P: PASTRY.dark, q: PASTRY.deep, ...PLATE }, PASTRY.line),
   // A baguette and a wedge of cheese.
-  'fete-fr': sprite([
-    '........YY.',
-    'OOOOOOOYYYY',
-    'ODODODOYYYY',
-    'OOOOOOO....',
-  ]),
+  'fete-fr': outlined([
+    '........hy.',
+    'lklklklyyyY',
+    'mmmmmmdyoyY',
+    '.dddddd....',
+  ], { l: PASTRY.light, k: PASTRY.hi, m: PASTRY.mid, d: PASTRY.dark, h: YELLOW.hi, y: YELLOW.light, Y: YELLOW.mid, o: YELLOW.dark }, PASTRY.line),
   // Fries in a cone, and a waffle.
-  'fete-be': sprite([
-    'Y.Y.Y......',
-    'YYYYY......',
-    'RRRRR.OOOO.',
-    '.RRR..ODOD.',
-    '.RRR..OOOO.',
-    '..R...ODOD.',
-  ]),
+  'fete-be': outlined([
+    'y.Y.y......',
+    'yYyYy......',
+    'rRRRD.hlll.',
+    '.rRD..lklm.',
+    '.rRD..lllm.',
+    '..R...lkmm.',
+  ], {
+    y: YELLOW.light, Y: YELLOW.mid, r: RED.light, R: RED.mid, D: RED.dark,
+    h: PASTRY.hi, l: PASTRY.light, m: PASTRY.mid, k: PASTRY.dark,
+  }, '#40200c'),
   // A pretzel and a beer.
-  'fete-de': sprite([
-    '.HH.HH.WWW.',
-    'H..H..HWWWA',
-    'H.HHH.HYYYA',
-    '.HH.HH.YYYA',
-    '.......YYY.',
-  ]),
+  'fete-de': outlined([
+    '.lm.lm.wWW.',
+    'l..s..dwwWa',
+    'l.lmm.dyYYa',
+    '.lm.md.yYYa',
+    '.......yYY.',
+  ], { l: PASTRY.mid, m: PASTRY.dark, d: PASTRY.deep, s: '#ffffff', w: '#ffffff', W: WHITE.mid, y: '#f8c840', Y: '#e09820', a: GLASS.dark }, '#40200c'),
   // Gromperekichelcher, potato fritters, on a paper plate.
-  fouer: sprite([
-    '.HO.OH.OH.',
-    'HOOHOOHOOH',
-    'WWWWWWWWWW',
+  fouer: outlined([
+    '.lm.lm.lm.',
+    'lmmdmmdmmd',
+    'wwwwwwwwwW',
     '.WWWWWWWW.',
-  ]),
+  ], { l: PASTRY.light, m: PASTRY.mid, d: PASTRY.dark, ...PLATE }, PASTRY.line),
   // Verwurelter: knotted fritters dusted with sugar.
-  fuesend: sprite([
-    '.OWO..OWO.',
-    'OWOWOOWOWO',
-    '.OWO..OWO.',
-    'WWWWWWWWWW',
-  ]),
+  fuesend: outlined([
+    '.lsl..lsl.',
+    'lsmsmlsmsd',
+    '.mdm..mdm.',
+    'wwwwwwwwwW',
+  ], { l: PASTRY.light, m: PASTRY.mid, d: PASTRY.dark, s: '#ffffff', ...PLATE }, PASTRY.line),
   // Glühwäin, two steaming mugs.
-  buergbrennen: sprite([
-    '.W....W...',
-    'W....W....',
-    'RRRK.RRRK.',
-    'RRRK.RRRKK',
-    'RRRK.RRRK.',
-  ]),
+  buergbrennen: outlined([
+    '.s....s...',
+    's....s....',
+    'lvvD.lvvD.',
+    'lRDDalRDDa',
+    'lRDD.lRDD.',
+  ], { s: STEAM, l: RED.light, R: RED.mid, D: RED.dark, a: RED.deep, v: '#7a1830' }, RED.line, 's'),
   // Boxemännchen and mandarins.
-  kleeschen: sprite([
-    '..OO......',
-    '.OKOK.....',
-    'OOOOOO....',
-    '.OYOO..oo.',
-    '.OOOO.oooo',
-    '.O..O.oooo',
-  ]),
+  kleeschen: outlined([
+    '..hl......',
+    '.lkmk.....',
+    'hlmmmd....',
+    '.lwmd..12.',
+    '.lmmd.1223',
+    '.m..d.2334',
+  ], { ...BREAD, 1: ORANGE.hi, 2: ORANGE.light, 3: ORANGE.mid, 4: ORANGE.dark }, PASTRY.line),
   // A yule log under sugar snow, with holly.
-  noel: sprite([
-    '...RP.....',
+  noel: outlined([
+    '...Rg.....',
+    '.swwwwwwW.',
+    'eabbabbabc',
+    'Eababbabcc',
+    'ebbabbabcc',
     '.WWWWWWWW.',
-    'DHDHDHDHDH',
-    'HDHDHDHDHD',
-    'DHDHDHDHDH',
-    '.WWWWWWWW.',
-  ]),
+  ], {
+    R: RED.mid, g: LEAF.mid, s: SNOW.hi, w: SNOW.light, W: SNOW.dark,
+    a: CHOCOLATE.light, b: CHOCOLATE.mid, c: CHOCOLATE.dark, e: PASTRY.hi, E: PASTRY.mid,
+  }, CHOCOLATE.line),
   // An Easter lamb cake and two eggs.
-  paques: sprite([
-    '.WWW.......',
-    'WKWWWWW....',
-    '.WWWWWWW.qq',
-    '..WWWWW.yyy',
-    '.WWWWWWW.b.',
-  ]),
+  paques: outlined([
+    '.hll.......',
+    'lkllllm....',
+    '.lllllmm.pP',
+    '..lmmmd.yyY',
+    '.wwwwwwW.b.',
+  ], {
+    h: '#ffffff', l: '#f8f4e8', m: '#e4dccc', d: '#c4b8a4', k: '#3a2a20', w: PAPER.light, W: PAPER.dark,
+    p: PINK.light, P: PINK.mid, y: YELLOW.light, Y: YELLOW.mid, b: BLUE.light,
+  }, '#4a3a2a'),
   // A bowl of sweets.
-  halloween: sprite([
-    '.R.Y.v.o.',
-    'oRYvoRYvo',
-    'vvvvvvvvv',
-    '.vvvvvvv.',
-  ]),
-  printemps: sprite([
-    '.P..P..P.',
-    'RRR.RRRRR',
-    'RRRRRRRR.',
-    'WWWWWWWWW',
+  halloween: outlined([
+    '.r.y.g.o.',
+    'oRYgoRYgo',
+    'hllllllmd',
+    '.lmmmmmd.',
+  ], { r: RED.light, R: RED.mid, y: YELLOW.light, Y: YELLOW.mid, g: GREEN.light, o: ORANGE.mid, ...tones(PURPLE) }, PURPLE.line),
+  // Strawberries on a plate.
+  printemps: outlined([
+    '.g..g..g.',
+    'rRD.rhRRD',
+    'RhDRRRhD.',
+    'wwwwwwwwW',
     '.WWWWWWW.',
-  ]),
+  ], { g: LEAF.mid, h: RED.hi, r: RED.light, R: RED.mid, D: RED.dark, ...PLATE }, RED.line),
   // A slice of watermelon and an ice cream.
-  ete: sprite([
-    '.......qq.',
-    '......qqyy',
-    'RKRKR..yy.',
-    'RRRRR..HH.',
-    'WWWWW..HH.',
-    'PPPPP...H.',
-  ]),
+  ete: outlined([
+    '.......pP.',
+    '......pPyY',
+    'RkRkR..yY.',
+    'RRRRD..cc.',
+    'wwwwW..cC.',
+    'gggGG...C.',
+  ], {
+    R: RED.mid, D: RED.dark, k: '#2a1810', w: '#e8f8c8', W: '#c8e0a0', g: GREEN.mid, G: GREEN.dark,
+    c: PASTRY.light, C: PASTRY.dark, p: PINK.light, P: PINK.mid, y: YELLOW.light, Y: YELLOW.mid,
+  }, '#2a1a14'),
   // Quetschentaart, the plum tart.
-  automne: sprite([
-    '.vOvOvOvO.',
-    'vOvOvOvOvO',
-    'OOOOOOOOOO',
-    '.WWWWWWWW.',
-  ]),
+  automne: outlined([
+    '.uvuvuvuv.',
+    'lvVvVvVvVd',
+    'lmmmmmmmmd',
+    '.wwwwwwwW.',
+  ], { u: PURPLE.light, v: PURPLE.mid, V: PURPLE.dark, l: PASTRY.light, m: PASTRY.mid, d: PASTRY.dark, ...PLATE }, '#3a1c24'),
   // Hot chocolate with cream.
-  hiver: sprite([
-    '.W....W...',
-    'WWWK.WWWK.',
-    'HHHK.HHHKK',
-    'HHHK.HHHK.',
-  ]),
+  hiver: outlined([
+    '.s....s...',
+    'wwWa.wwWa.',
+    'lmda.lmdaa',
+    'lmd..lmd..',
+  ], { s: STEAM, w: '#ffffff', W: '#e4dccc', l: BROWN.light, m: BROWN.mid, d: BROWN.dark, a: BROWN.dark }, BROWN.line, 's'),
 };
 
 export function seasonTables(env) {
@@ -1010,7 +1184,7 @@ export function seasonTables(env) {
     }
     if (candle) {
       const y = top + 2 * p - candle.h * p;
-      const spots = [2, TABLE_W - 2 - candle.w].map((x) => ({ s: candle, left: left + x * p, top: y }));
+      const spots = [1, TABLE_W - 1 - candle.w].map((x) => ({ s: candle, left: left + x * p, top: y }));
       props.push({ base, draw: (ctx) => spots.forEach((o) => drawSprite(ctx, o.s, o.left, o.top, p)) });
       candleGlow(env, spots, 9);
     }
@@ -1018,37 +1192,53 @@ export function seasonTables(env) {
 }
 
 // ---- Seasons of the year, between feasts.
-const ICE_BUCKET = sprite([
+const ICE_BUCKET = outlined([
+  '...b.b..',
   '...g.g..',
-  '...g.g..',
-  '.AAgAgA.',
-  'AWAgAgWA',
-  'AAAAAAAA',
-  '.AAAAAA.',
-]);
-const TULIPS = sprite([
-  'R..q..Y',
-  'RR.qqYY',
-  '.P.P.P.',
-  '..PPP..',
-  '..HHH..',
-  '..HHH..',
-]);
+  '.hwgwgm.',
+  'hlllllmd',
+  'lmmmmmmd',
+  '.mmmmdd.',
+], { ...tones(METAL), b: GOLD.mid, g: '#22603a', w: GLASS.light }, METAL.line);
+const TULIPS = outlined([
+  'r..p..y',
+  'rR.pPyY',
+  '.g.g.g.',
+  '..ggg..',
+  '.abbbc.',
+  '..bbc..',
+], {
+  r: RED.light, R: RED.mid, p: PINK.light, P: PINK.mid, y: YELLOW.light, Y: YELLOW.mid, g: LEAF.mid,
+  a: TERRACOTTA.light, b: TERRACOTTA.mid, c: TERRACOTTA.dark,
+}, '#2a1a14');
+// A desk fan, its blades turning: steel blades round a dark hub, on a stand.
+const FAN_INK = { B: METAL.light, b: METAL.mid, k: DARK_METAL.light, s: DARK_METAL.mid, t: DARK_METAL.light, T: DARK_METAL.dark };
 const FAN = [
-  sprite(['..K..', '.KAK.', 'AAKAA', '.KAK.', '..K..', '..K..', '..K..', '.KKK.']),
-  sprite(['A...A', '.AKA.', '..K..', '.AKA.', 'A...A', '..K..', '..K..', '.KKK.']),
+  outlined(['..s..', '.sBs.', 'BBkbb', '.sbs.', '..s..', '..s..', '..s..', '.tTT.'], FAN_INK, DARK_METAL.line),
+  outlined(['B...B', '.BsB.', '..k..', '.bsb.', 'b...b', '..s..', '..s..', '.tTT.'], FAN_INK, DARK_METAL.line),
 ];
-const BUTTERFLY = (c) => [sprite([`${c}${c}.${c}${c}`, `${c}${c}K${c}${c}`, `.${c}.${c}.`]), sprite(['..K..', `.${c}K${c}.`, '..K..'])];
+const BUTTERFLY = (c) => {
+  const r = RAMPS[c];
+  const ink = { ...tones(r), k: BLACK.mid };
+  return [outlined(['ll.lm', 'lmkmd', '.m.d.'], ink, r.line), outlined(['..k..', '.lkd.', '..k..'], ink, r.line)];
+};
 const LEAF_COLORS = ['o', 'n', 'R', 'Y', 'H'];
 
+// Fallen leaves: two tones and a stalk.
 function leaves(g, area, p) {
   const n = Math.round(((area.x1 - area.x0) * (area.y1 - area.y0)) / (p * p * 1400));
   for (let i = 0; i < n; i++) {
     const x = Math.round(area.x0 + Math.random() * (area.x1 - area.x0));
     const y = Math.round(area.y0 + Math.random() * (area.y1 - area.y0));
-    g.fillStyle = INK[LEAF_COLORS[i % LEAF_COLORS.length]];
-    g.fillRect(x, y, 2 * p, p);
+    const r = RAMPS[LEAF_COLORS[i % LEAF_COLORS.length]];
+    g.fillStyle = r.light;
+    g.fillRect(x, y, p, p);
+    g.fillStyle = r.dark;
+    g.fillRect(x + p, y, p, p);
+    g.fillStyle = r.mid;
     g.fillRect(x + p, y - p, p, p);
+    g.fillStyle = r.deep;
+    g.fillRect(x - p, y + p, p, Math.max(1, p / 2));
   }
 }
 

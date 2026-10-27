@@ -1,9 +1,9 @@
 // Costumes for the season: a hat or horns placed on the head of whatever frame
 // is playing, or a body recoloured (ghost sheet, bandages, Christmas jumper).
 // About two Clawds in five wear one, always the same for a given agent.
-import { FRAME_W } from './sprites.js';
+import { BODY_KEYS, FRAME_W, gbaPass } from './sprites.js';
 import { FLAGS } from './seasons.js';
-import { PALETTES, drawFrame } from './render.js';
+import { PALETTES, bodyTone, drawFrame } from './render.js';
 
 const INK = PALETTES.main;
 
@@ -298,12 +298,18 @@ const anatomies = new WeakMap();
 function anatomy(frame) {
   let a = anatomies.get(frame);
   if (a) return a;
-  const body = frame.filter(([, , c]) => c === 'C');
-  const top = Math.min(...body.map(([, y]) => y));
-  const head = body.filter(([, y]) => y === top).map(([x]) => x);
+  const body = frame.filter(([, , c]) => BODY_KEYS.has(c));
   const eyes = frame.filter(([, , c]) => c === 'E').map(([, y]) => y);
   const widths = new Map();
   for (const [, y] of body) widths.set(y, (widths.get(y) ?? 0) + 1);
+  // The head is the torso's top row, not a raised arm.
+  const rows = [...widths].filter(([, n]) => n >= 8).map(([y]) => y);
+  const top = Math.min(...(rows.length ? rows : body.map(([, y]) => y)));
+  // Cells of that row with body under them: an arm's shoulder is not the head.
+  const under = new Set(body.map(([x, y]) => `${x},${y}`));
+  const row = body.filter(([, y]) => y === top).map(([x]) => x);
+  const deep = row.filter((x) => under.has(`${x},${top + 1}`));
+  const head = deep.length ? deep : row;
   a = {
     top,
     left: Math.min(...head),
@@ -316,21 +322,38 @@ function anatomy(frame) {
   return a;
 }
 
+// A hat's cells in frame coordinates, GBA-shaded and outlined like the
+// sprites; the outline stops where the frame already has something drawn.
+const hats = new WeakMap();
+function hatCells(frame, hatOf, a) {
+  let byHat = hats.get(frame);
+  if (!byHat) hats.set(frame, (byHat = new Map()));
+  let cells = byHat.get(hatOf);
+  if (cells) return cells;
+  const taken = new Set(frame.filter(([, , c]) => c !== 'Co').map(([x, y]) => `${x},${y}`));
+  cells = gbaPass(hatOf(a).map(([dx, dy, c]) => [a.cx + dx, a.top + dy, c]), {
+    occupied: (x, y) => taken.has(`${x},${y}`),
+  });
+  byHat.set(hatOf, cells);
+  return cells;
+}
+
 // drawFrame, dressed up.
 export function drawDressed(ctx, frame, x, y, scale, palette, flip, costume) {
-  if (!costume || !frame.some(([, , c]) => c === 'C')) {
+  if (!costume || !frame.some(([, , c]) => BODY_KEYS.has(c))) {
     drawFrame(ctx, frame, x, y, scale, palette, flip);
     return;
   }
   const a = anatomy(frame);
   const at = (fx) => x + (flip ? FRAME_W - 1 - fx : fx) * scale;
   for (const [px, py, c] of frame) {
-    ctx.fillStyle = (c === 'C' && costume.body?.(px, py, a)) || palette[c];
+    const dyed = (BODY_KEYS.has(c) || c === 'Co') && costume.body?.(px, py, a);
+    ctx.fillStyle = dyed ? bodyTone(dyed, c) : palette[c];
     ctx.fillRect(at(px), y + py * scale, scale, scale);
   }
   if (!costume.hat) return;
-  for (const [dx, dy, c] of costume.hat(a)) {
+  for (const [hx, hy, c] of hatCells(frame, costume.hat, a)) {
     ctx.fillStyle = INK[c];
-    ctx.fillRect(at(a.cx + dx), y + (a.top + dy) * scale, scale, scale);
+    ctx.fillRect(at(hx), y + hy * scale, scale, scale);
   }
 }

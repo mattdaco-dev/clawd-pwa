@@ -3,6 +3,7 @@
 // an input, it goes and sits beside it until someone answers, crossing rooms
 // through their doors.
 import { INK } from './pixels.js';
+import { gbaPass } from './sprites.js';
 
 // Facing right, feet on the bottom row. K fur, Y eyes, q nose; coats recolour them.
 const SIT = [
@@ -81,6 +82,23 @@ const STRIPES = {
   eat: (x, y) => y >= 2 && y <= 4 && x >= 2 && x <= 8 && x % 2 === 0,
 };
 const HEART = ['.R.R.', 'RRRRR', '.RRR.', '..R..'];
+
+// GBA look, like the Clawds: shaded fur and a 1px outline in a dark shade of
+// it. The eyes and nose stay flat; the stripes shade too, a tabby's
+// highlights stay on its fur. Cached by pose and coat.
+const shades = new Map();
+function shaded(cells, coat) {
+  const key = `${COATS.indexOf(coat)}:${cells.map(([i, j, k]) => `${i},${j},${k}`).join(';')}`;
+  let out = shades.get(key);
+  if (!out) {
+    const flat = new Set([coat.eyes, 'q']);
+    out = gbaPass(cells, { flat, noOutline: flat });
+    if (shades.size > 200) shades.clear();
+    shades.set(key, out);
+  }
+  return out;
+}
+const HEART_CELLS = gbaPass(HEART.flatMap((row, j) => [...row].flatMap((k, i) => (k === '.' ? [] : [[i, j, k]]))));
 
 // Coats: fur, stripes (none for a plain coat) and eyes, as palette keys.
 const COATS = [
@@ -441,20 +459,21 @@ export class Cat {
       ctx.fill();
     }
     const at = (i) => left + (flip ? w - 1 - i : i) * s;
-    const cell = (i, j, key) => {
-      ctx.fillStyle = INK[key];
-      ctx.fillRect(at(i), top + j * s, s, s);
-    };
     const fur = (i, j) => (coat.stripe && stripes(i, j) ? coat.stripe : coat.fur);
+    const cells = [];
     rows.forEach((row, j) => [...row].forEach((k, i) => {
       if (k === '.') return;
       if (k === 'Y') {
         if (eyes) this.eyes.push([at(i), top + j * s]);
-        return cell(i, j, eyes ? coat.eyes : coat.fur); // shut: just fur
+        return cells.push([i, j, eyes ? coat.eyes : coat.fur]); // shut: just fur
       }
-      cell(i, j, k === 'K' ? fur(i, j) : k);
+      cells.push([i, j, k === 'K' ? fur(i, j) : k]);
     }));
-    for (const [i, j] of tail ?? []) cell(i, j, coat.fur);
+    for (const [i, j] of tail ?? []) cells.push([i, j, coat.fur]);
+    for (const [i, j, key] of shaded(cells, coat)) {
+      ctx.fillStyle = INK[key];
+      ctx.fillRect(at(i), top + j * s, s, s);
+    }
     if (!eyes && this.resting) {
       // Sleeping: z's drifting up.
       const t = (now / 900) % 1;
@@ -479,11 +498,10 @@ export class Cat {
       const rise = Math.round(((1600 - (this.heartUntil - now)) / 1600) * 6) * s;
       const left = this.heartAt.x - Math.round(2.5 * s);
       const top = this.heartAt.y - 6 * s - rise;
-      HEART.forEach((row, j) => [...row].forEach((k, i) => {
-        if (k === '.') return;
+      for (const [i, j, k] of HEART_CELLS) {
         ctx.fillStyle = INK[k];
         ctx.fillRect(left + i * s, top + j * s, s, s);
-      }));
+      }
     }
   }
 }

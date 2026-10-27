@@ -6,95 +6,161 @@
 // Distances below are written for 5 px pixels and scaled by u() to the chosen
 // pixel size, so the whole office zooms with the Clawds.
 import { INK, drawSprite, sprite } from './pixels.js';
+import {
+  BLACK, BLUE, CLAWD, DARK_METAL, DARK_WOOD, GLASS, GOLD, GRASS, GREEN, LEAF, METAL, ORANGE, PAPER, PINK, PURPLE, RED,
+  SAND, SCREEN, SHADOW, SOIL, STONE, TERRACOTTA, WATER, WHITE, WOOD, YELLOW,
+} from './gba-palette.js';
 import { TREE_GIFTS, flicker, seasonCritters, seasonFloor, seasonTables, seasonWall, skyEvent, snowSill, treeTrain, wallSpiders } from './seasons.js';
 import { paintOutside } from './outdoors.js';
 import { sunTimes } from './sun.js';
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 
+// ---------------------------------------------------------------- palettes
+// The decor follows the GBA look of gba-palette.js. A palette maps sprite keys
+// to the tones of a ramp: tones(WOOD, '123450') gives 1 the `hi` tone, 2
+// `light`, 3 `mid`, 4 `dark`, 5 `deep` and 0 the `line`; '.' skips a tone.
+const TONES = ['hi', 'light', 'mid', 'dark', 'deep', 'line'];
+const tones = (ramp, keys) => Object.fromEntries([...keys].flatMap((k, i) => (k === '.' || !ramp[TONES[i]] ? [] : [[k, ramp[TONES[i]]]])));
+// Maps every tone of one ramp onto the same tone of another, for recolor().
+const swap = (from, to) => Object.fromEntries(TONES.filter((t) => from[t] && to[t] && from[t] !== to[t]).map((t) => [from[t], to[t]]));
+
+// Ramps of this file only: fabrics, clay pots, and the dark back of a bookcase.
+const DENIM = { hi: '#b4c8e8', light: '#7f9ccc', mid: '#5b7bb0', dark: '#41598a', deep: '#2e4068', line: '#18223a' };
+const TERRA = { hi: '#f2b49a', light: '#e08a6c', mid: '#c8664a', dark: '#8f4632', deep: '#6a3222', line: '#3a1a10' };
+const MUSTARD = { hi: '#fbe2a0', light: '#eec064', mid: '#d9a441', dark: '#a07425', deep: '#74521a', line: '#3e2c0c' };
+const SAGE = { hi: '#d4e6cc', light: '#aecaa8', mid: '#8fae8b', dark: '#5c7a59', deep: '#425a40', line: '#223020' };
+const ROSE = { hi: '#f6d4d4', light: '#ecbaba', mid: '#d9a0a0', dark: '#a56b6b', deep: '#7a4a4a', line: '#3e2424' };
+const GRAY = { hi: '#ecebe6', light: '#cfccc4', mid: '#b8b3a7', dark: '#8f8b82', deep: '#68645c', line: '#36342e' };
+const CLAY = { hi: '#e0b080', light: '#c4915c', mid: '#9a6b3f', dark: '#76502c', deep: '#56381c', line: '#2e1c0c' };
+const SHELF_BACK = '#4a3020';
+
+// The outline of each tone is its ramp's `line`.
+const LINE_OF = new Map();
+for (const ramp of [WOOD, DARK_WOOD, METAL, DARK_METAL, LEAF, TERRACOTTA, SCREEN, PAPER, STONE, GLASS, WATER, GRASS, SAND, GOLD,
+  RED, BLUE, GREEN, YELLOW, ORANGE, PURPLE, PINK, WHITE, BLACK, CLAWD, DENIM, TERRA, MUSTARD, SAGE, ROSE, GRAY, CLAY]) {
+  for (const t of TONES) if (!LINE_OF.has(ramp[t])) LINE_OF.set(ramp[t], ramp.line);
+}
+
+// A sprite whose empty cells next to the shape, inside the grid, take the
+// outline of the neighbouring tone: draw the shape one cell in from the edges.
+function outlined(rows, palette) {
+  const s = sprite(rows, palette);
+  const at = (x, y) => (y >= 0 && y < s.h && x >= 0 && x < s.w && rows[y][x] !== '.' ? rows[y][x] : null);
+  for (let y = 0; y < s.h; y++) {
+    for (let x = 0; x < s.w; x++) {
+      if (at(x, y)) continue;
+      const k = at(x, y + 1) ?? at(x, y - 1) ?? at(x + 1, y) ?? at(x - 1, y);
+      if (k) s.cells.push([x, y, LINE_OF.get(palette[k]) ?? WOOD.line]);
+    }
+  }
+  return s;
+}
+
+// Colours for the painted walls and floors, derived from each ambiance.
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const mixHex = (a, b, t) => `#${rgbOf(a).map((v, i) => Math.round(v + (rgbOf(b)[i] - v) * t).toString(16).padStart(2, '0')).join('')}`;
+const lighter = (c, t) => mixHex(c, '#ffffff', t);
+const darker = (c, t) => mixHex(c, '#3a2a22', t);
+// A fixed scatter, so textures stay put across rebuilds.
+const hash = (a, b) => ((Math.imul(a, 73856093) ^ Math.imul(b, 19349663)) >>> 0) % 1000;
+
+const WOODS = tones(WOOD, '123450');
+const METALS = tones(METAL, 'abcdek');
+
 // Desk seen from the front; the Clawd stands behind it, the monitor back on the left.
 const DESK_SURFACE = 7; // row of the desktop
 const DESK = sprite([
-  'KKKKKKKK....................',
-  'KAAAAAAKS...................',
-  'KAAAAAAKS...................',
-  'KAAAAAAKS...................',
-  'KKKKKKKK....................',
-  '...KK...................WW..',
-  '..KKKK..................WW..',
-  'OOOOOOOOOOOOOOOOOOOOOOOOOOOO',
-  'OOOOOOOOOOOOOOOOOOOOOOOOOOOO',
-  'DDDDDDDDDDDDDDDDDDDDDDDDDDDD',
-  'DDDDDDDDDDDDDDDDDDDDDDDDDDDD',
-  'DD........................DD',
-  'DD........................DD',
-  'DD........................DD',
-  'DD........................DD',
-]);
+  'kkkkkkkk....................',
+  'kabbbbcks...................',
+  'kbbccccks...................',
+  'kbccccdks...................',
+  'kkkkkkkk................knnk',
+  '...kdk..................kvwk',
+  '..kcddk.................kwxk',
+  '0111111111111111111111111110',
+  '0222222232222222222223222220',
+  '0333333333333333333333333340',
+  '0444444444444444444444444450',
+  '0000000000000000000000000000',
+  '04........................40',
+  '04........................40',
+  '00........................00',
+], { ...WOODS, ...METALS, s: SCREEN.light, n: DARK_WOOD.deep, ...tones(WHITE, '.vwx.') });
 
 // Desk seen from the side, for typing in profile: the Clawd stands on the left,
-// hand on the keyboard (row 6), the monitor faces it from the right end.
+// hand on the keyboard (row 6), the monitor faces it from the right end. Two of
+// them meet at their right end to make an island.
 const SIDE_KEYS = 6;
 const SIDE_DESK = sprite([
-  '.........SKA..',
-  '.........SKA..',
-  '.........SKA..',
-  '.........SKA..',
-  '.........SKA..',
-  '..........K...',
-  'KKKK..WW.KKK..',
-  'OOOOOOOOOOOOOO',
-  'DDDDDDDDDDDDDD',
-  '.DD........DD.',
-  '.DD........DD.',
-]);
+  '.........kkk..',
+  '.........sck..',
+  '.........sck..',
+  '.........sdk..',
+  '.........kkk..',
+  '..........k...',
+  'kbak..vw.kck..',
+  '01111111111112',
+  '04444444444445',
+  '.04........40.',
+  '.00........00.',
+], { ...WOODS, ...METALS, s: SCREEN.light, ...tones(WHITE, '.vw') });
 
-const SHELF = sprite([
-  'DDDDDDDDDDDDDDDD',
-  'DRRBYYNGGRBBYNRD',
-  'DRRBYYNGGRBBYNRD',
-  'DRRBYYNGGRBBYNRD',
-  'DDDDDDDDDDDDDDDD',
-  'DNYYGBBRRNYGGBND',
-  'DNYYGBBRRNYGGBND',
-  'DNYYGBBRRNYGGBND',
-  'DDDDDDDDDDDDDDDD',
-  'DBGRRYNNBBGRYYND',
-  'DBGRRYNNBBGRYYND',
-  'DBGRRYNNBBGRYYND',
-  'DDDDDDDDDDDDDDDD',
-  'DD............DD',
+// Bookcases: a wooden frame, the dark back, and per compartment its rows of
+// twelve cells (books in pairs of tones, `k` where the back shows).
+const BOOKS = {
+  ...tones(RED, '.r.R'), ...tones(BLUE, '.u.U'), ...tones(GREEN, '.g.G'), ...tones(YELLOW, '.y.Y'),
+  ...tones(WHITE, '.w.W'), ...tones(PURPLE, '.p.P'), ...tones(ORANGE, '.o.O'), ...tones(TERRACOTTA, '.t.T'),
+  ...tones(LEAF, '.l.L'), ...tones(GOLD, '.a.A'), ...tones(PAPER, '.e.E'),
+};
+function bookcase(compartments, { legs = true, top = [] } = {}) {
+  const rows = [...top, '0000000000000000', '0111111111111110'];
+  compartments.forEach((lines, i) => {
+    if (i) rows.push('0222222222222240');
+    for (const line of lines) rows.push(`02${line}40`);
+  });
+  rows.push('0555555555555550');
+  if (legs) rows.push('04............40');
+  return sprite(rows, { ...WOODS, k: SHELF_BACK, ...BOOKS });
+}
+const SHELF = bookcase([
+  ['rRkkgGyYkkuU', 'rRwWgGyYkkuU', 'rRwWgGyYpPuU'],
+  ['kkkkyYpPrRkk', 'uUkkyYpPrRgG', 'uUwWyYpPrRgG'],
+  ['yYrRkkuUoOgG', 'yYrRwWwWoOgG'],
 ]);
 
 // Coffee counter: the machine on the left of the worktop, mugs and a sugar jar,
 // a cupboard underneath.
 const COUNTER = sprite([
-  '..KKKKKKKK..............',
-  '..KGGGGGGK..............',
-  '..KGKSSKGK..............',
-  '..KGGGGRGK..............',
-  '..KGG..GGK..............',
-  '..KGG..GGK....L...L.....',
-  '..KGGWWGGK...L...L...WW.',
-  '..KKKKKKKK..BBB.RRR.HWWH',
-  'OOOOOOOOOOOOOOOOOOOOOOOO',
-  'DDDDDDDDDDDDDDDDDDDDDDDD',
-  'DAAAAAAAAAADDAAAAAAAAAAD',
-  'DAAAAAAAAYADDAYAAAAAAAAD',
-  'DAAAAAAAAAADDAAAAAAAAAAD',
-  'DAAAAAAAAAADDAAAAAAAAAAD',
-  'DDDDDDDDDDDDDDDDDDDDDDDD',
-]);
+  '..kkkkkkkk..............',
+  '..kabbbbck..............',
+  '..kbksskdk..............',
+  '..kbbbbrdk...L...L......',
+  '..kbc..cdk....L...L.....',
+  '..kbc..cdk...L...L......',
+  '..kbcwxcdk..unU.rnR..44.',
+  '..kkkkkkkk..uuU.rrR.gwwg',
+  'KAAAAAAAAAAAAAAAAAAAAAAK',
+  'KCCCCCCCCCCCCCCCCCCCCCCK',
+  '022222222230022222222230',
+  '0233333333y402y333333340',
+  '023333333340023333333340',
+  '023333333340023333333340',
+  '000000000000000000000000',
+], {
+  ...WOODS, ...METALS, ...tones(STONE, 'ABCDEK'), s: SCREEN.mid, r: RED.light, R: RED.dark, u: BLUE.light, U: BLUE.dark,
+  n: DARK_WOOD.deep, w: WHITE.hi, x: WHITE.dark, g: GLASS.dark, y: GOLD.light,
+});
 const COUNTER_MACHINE = 6; // column in front of the machine
 const COUNTER_PENDANT = 17; // column under the pendant lamp, over the mugs
 
 // Pendant lamp over the counter, hung from the top of the wall by its cord.
 const PENDANT = sprite([
-  '..KKK..',
-  '.YYYYY.',
-  'YYYYYYY',
-  '...W...',
-]);
+  '..kkk..',
+  '.khlmk.',
+  'khllmdk',
+  'kkkwkkk',
+], { ...tones(YELLOW, 'hlmd.k'), w: WHITE.hi });
 
 // The coffee corner: one drinks alone at the machine; two chat face to face in
 // front of the counter, which takes the machine's place along with them.
@@ -103,7 +169,7 @@ function coffeeCorner(left, base, inFront, { g, ceiling, lamps, p, u, standing, 
   // The pendant lamp, lit at night like the floor lamps.
   const cx = left + COUNTER_PENDANT * p;
   const shadeTop = base - COUNTER.h * p - u(28);
-  g.fillStyle = INK.K;
+  g.fillStyle = DARK_METAL.deep;
   g.fillRect(Math.round(cx - p / 2), ceiling, p, Math.round(shadeTop - ceiling));
   drawSprite(g, PENDANT, cx - 3.5 * p, shadeTop, p);
   lamps.push({ x: cx, y: base - COUNTER.h * p, box: { x: cx - 3.5 * p, y: shadeTop, w: 7 * p, h: 4 * p } }); // glow centred on the worktop
@@ -115,22 +181,26 @@ function coffeeCorner(left, base, inFront, { g, ceiling, lamps, p, u, standing, 
 
 // The cat's corner: water and kibble on a little mat, and a basket with a cushion.
 const CAT_BOWLS = sprite([
-  '.BSSSSB..RHDHDR.',
-  '.BBBBBB..RRRRRR.',
-  'AABBBBAAAARRRRAA',
-]);
+  '.uwwWWU..r3434R.',
+  '.uuuuUU..rrrRRR.',
+  'nmkkkkmmmmqqqqmn',
+], {
+  u: BLUE.light, U: BLUE.dark, k: BLUE.line, w: WATER.light, W: WATER.mid,
+  r: RED.light, R: RED.dark, q: RED.line, 3: WOOD.mid, 4: WOOD.dark, m: SAGE.light, n: SAGE.mid,
+});
 const CAT_BED_ROWS = [
-  '..HHHHHHHHHHHH..',
-  '.HDqqqqqqqqqqDH.',
-  'HDqqqqqqqqqqqqDH',
-  'HHHHHHHHHHHHHHHH',
-  'HDHDHDHDHDHDHDHH',
-  '.HHHHHHHHHHHHHH.',
+  '..022222222220..',
+  '.02pppppppppp40.',
+  '02PPPPPPPPPPPP40',
+  '0111111111111110',
+  '0343434343434340',
+  '.00000000000000.',
 ];
+const CAT_BED_PALETTE = { ...WOODS, p: PINK.light, P: PINK.mid };
 // Its front rim is drawn apart, over the cat curled up inside.
-const CAT_BED = sprite(CAT_BED_ROWS);
-const CAT_BED_BACK = sprite(CAT_BED_ROWS.slice(0, 3));
-const CAT_BED_FRONT = sprite(CAT_BED_ROWS.slice(3));
+const CAT_BED = sprite(CAT_BED_ROWS, CAT_BED_PALETTE);
+const CAT_BED_BACK = sprite(CAT_BED_ROWS.slice(0, 3), CAT_BED_PALETTE);
+const CAT_BED_FRONT = sprite(CAT_BED_ROWS.slice(3), CAT_BED_PALETTE);
 
 // Puts the cat's bowls and basket where `place(sprite)` finds room ({ left, base }).
 // Returns where the cat eats (facing right, its nose over the water) and sleeps.
@@ -155,88 +225,81 @@ function catCorner(env, place) {
 }
 
 const RADIO = sprite([
-  '....G.......',
-  '.....G......',
-  '..RRRRRRRR..',
-  '..RKKRWWRR..',
-  '..RKKRWWRR..',
-  '..RRRRRRRR..',
-  'OOOOOOOOOOOO',
-  'DDDDDDDDDDDD',
-  '.D........D.',
-  '.D........D.',
-  '.D........D.',
-]);
+  '....c.......',
+  '.....c......',
+  '..qqqqqqqq..',
+  '..qgGlwwmq..',
+  '..qGGmwWdq..',
+  '..qddddddq..',
+  '011111111110',
+  '044444444450',
+  '.04......40.',
+  '.04......40.',
+  '.00......00.',
+], {
+  ...WOODS, c: METAL.dark, q: RED.line, l: RED.light, m: RED.mid, d: RED.dark,
+  g: DARK_METAL.light, G: DARK_METAL.dark, w: PAPER.light, W: PAPER.dark,
+});
 
+// Seats and beanbags are drawn in denim; dressing() swaps the ramp for the room's fabric.
+const FABRIC = tones(DENIM, 'hlmdek');
 const BEANBAG = sprite([
-  '...BBBBBBBB...',
-  '.BBBBBBBBBBBB.',
-  'BBNBBBBBBBBNBB',
-  'BNNNBBBBBBNNNB',
-  'NNNNNNNNNNNNNN',
-  '.NNNNNNNNNNNN.',
-]);
+  '...kkkkkkkk...',
+  '.kkhhllllmmkk.',
+  'khhllllllmmmdk',
+  'klllmmmmmmmddk',
+  'kdmmmmmmmmmdek',
+  '.kkkkkkkkkkkk.',
+], FABRIC);
 
-const PLANT = sprite([
-  '..P..Q..',
-  '.PPQ.QP.',
-  'PPQQPPQP',
-  '.QPPQQP.',
-  'PQQPPQPP',
-  '.PPQQPP.',
-  '..QPPQ..',
-  '...QP...',
-  '..HHHH..',
-  '..HHHH..',
-  '...HH...',
-]);
-
-const BOARD = sprite([
-  'GGGGGGGGGGGGGGGGGGGGGGGG',
-  'GWWWWWWWWWWWWWWWWWWWWWWG',
-  'GWBBBWWWWRRWWWWWWWWWWWWG',
-  'GWWWBWWWRWWRWWWBBBBBWWWG',
-  'GWWBWWWWWRRWWWWWWWWWWWWG',
-  'GWBBBBWWWWWWWBBWWWWWWWWG',
-  'GWWWWWWWWWWWBWWBWWNNNWWG',
-  'GWWNNNNNNWWWWBBWWWWWWWWG',
-  'GWWWWWWWWWWWWWWWWWWWWWWG',
-  'GGGGGGGGGGGGGGGGGGGGGGGG',
-  '..GGGGGGGGGGGGGGGGGGGG..',
-]);
+// Plants: leaves and a terracotta pot, which dressing() swaps for the room's pots.
+const GREENERY = { ...tones(LEAF, 'hlmde'), ...tones(TERRACOTTA, 'ABCDE'), s: SOIL.mid, S: SOIL.dark };
+const PLANT = outlined([
+  '........',
+  '..lh.h..',
+  '.lhlmlm.',
+  '.hlmdml.',
+  '.lmlmdd.',
+  '.mdmldd.',
+  '..dmdd..',
+  '...dd...',
+  '..ABBC..',
+  '..BCCD..',
+  '........',
+], GREENERY);
 
 // Season decorations: carved pumpkins in October, a Christmas tree and its
 // presents from December to Epiphany. `?saison=halloween` or `?saison=noel` forces one.
 const PUMPKIN = sprite([
-  '...Q...',
-  '.ooQoo.',
-  'onooono',
-  'oKonoKo',
-  'onooono',
-  'oKKKKKo',
-  '.onono.',
-]);
-// The carved face, lit from inside at night.
+  '...g...',
+  '.klgmk.',
+  'khldlmk',
+  'kKldmKk',
+  'klmdmdk',
+  'kKKKKKk',
+  '.kkkkk.',
+], { ...tones(ORANGE, 'hlmd.k'), g: GREEN.dark });
+// The carved face (left as INK letters), lit from inside at night.
 const PUMPKIN_FACE = PUMPKIN.cells.filter(([, , c]) => c === 'K').map(([x, y]) => [x, y, 'Y']);
 
 const TREE = sprite([
-  '.....Y.....',
-  '....YYY....',
-  '.....P.....',
-  '....PPP....',
-  '...PPQPP...',
-  '....PPP....',
-  '...PPPPP...',
-  '..PPQPPPP..',
-  '...PPPPP...',
-  '..PPPPQPP..',
-  '.PPPPPPPPP.',
-  '..PPPPPPP..',
-  '.PPQPPPPPP.',
-  'PPPPPPPQPPP',
-  '....HHH....',
-  '....HHH....',
-]);
+  '.....s.....',
+  '....ysy....',
+  '.....l.....',
+  '....lmd....',
+  '...lhmdd...',
+  '....lmd....',
+  '...lhmmd...',
+  '..lhmmdmd..',
+  '...lmmdd...',
+  '..lhmmmdd..',
+  '.lhmmmmmdd.',
+  '..ldddddd..',
+  '.lhmmmmmdd.',
+  'kdmmmmmddek',
+  '....345....',
+  '....345....',
+], { ...tones(LEAF, 'hlmdek'), s: GOLD.hi, y: GOLD.light, ...WOODS });
 // Fairy lights, on a few needles of each tier.
 const TREE_LIGHTS = [[5, 3, 'R'], [4, 6, 'Y'], [6, 7, 'B'], [3, 9, 'Y'], [7, 10, 'R'], [2, 12, 'B'], [5, 12, 'Y'], [8, 13, 'R'], [1, 13, 'Y']];
 
@@ -358,7 +421,33 @@ const WINDOW_SHAPES = [
     'F'.repeat(15),
   ],
 ];
-const WINDOW_FRAMES = ['W', 'W', 'K', 'D', 'G'];
+const WINDOW_FRAMES = [WHITE, WHITE, BLACK, DARK_WOOD, METAL];
+
+// A window from its shape: the frame shaded from the light (top and left
+// edges lit, bottom and right ones dark), an outline one cell out all round
+// and, under a window, a sill. The glass stays `S` cells, for the sky.
+function windowSprite(rows, ramp, sill) {
+  const h = rows.length;
+  const w = rows[0].length;
+  const at = (x, y) => (y >= 0 && y < h && x >= 0 && x < w ? rows[y][x] : '.');
+  const cells = [];
+  for (let y = -1; y <= h; y++) {
+    for (let x = -1; x <= w; x++) {
+      const c = at(x, y);
+      if (c === 'S') cells.push([x, y, 'S']);
+      else if (c === 'F') {
+        const tone = at(x, y - 1) === '.' || at(x - 1, y) === '.' ? ramp.light
+          : at(x, y + 1) === '.' || at(x + 1, y) === '.' ? ramp.dark
+            : at(x, y - 1) === 'S' ? ramp.light : ramp.mid;
+        cells.push([x, y, tone]);
+      } else if ([at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)].some((n) => n !== '.')) cells.push([x, y, ramp.line]);
+    }
+  }
+  if (sill) {
+    for (let x = -1; x <= w; x++) cells.push([x, h, x < w ? ramp.hi : ramp.light], [x, h + 1, ramp.line]);
+  }
+  return { cells, w, h };
+}
 // Aboard the spaceship: portholes onto the stars.
 const PORTHOLES = [
   ['...FFFF...', '.FFSSSSFF.', '.FSSSSSSF.', 'FSSSSSSSSF', 'FSSSSSSSSF', 'FSSSSSSSSF', 'FSSSSSSSSF', '.FSSSSSSF.', '.FFSSSSFF.', '...FFFF...'],
@@ -368,10 +457,10 @@ const PORTHOLES = [
 // maxCols keeps to the shapes that fit the wall, when one does.
 function windowModel(random, maxCols = Infinity, world = null) {
   const pickOne = (list) => list[Math.floor(random() * list.length)];
-  const frame = pickOne(world === 'espace' ? ['G', 'A', 'K'] : WINDOW_FRAMES);
+  const frame = pickOne(world === 'espace' ? [METAL, STONE, DARK_METAL] : WINDOW_FRAMES);
   const shapes = world === 'espace' ? PORTHOLES : WINDOW_SHAPES;
   const fitting = shapes.filter((rows) => rows[0].length <= maxCols);
-  const model = sprite(pickOne(fitting.length ? fitting : shapes).map((row) => row.replaceAll('F', frame)));
+  const model = windowSprite(pickOne(fitting.length ? fitting : shapes), frame, world !== 'espace');
   model.glass = model.cells.filter(([, , c]) => c === 'S');
   return model;
 }
@@ -396,25 +485,25 @@ function drawWindow(g, model, left, wall, { p, u, skies, season, world }) {
 // The way in, one per room or open space: a door at the foot of the wall,
 // a mat on the floor and, in the open space, a green exit sign above it.
 const DOOR = sprite([
-  'DDDDDDDDDDDD',
-  'DOOOOOOOOOOD',
-  'DOLLLLLLLLOD',
-  'DOLLLLLLLLOD',
-  'DOLLLLLLLLOD',
-  'DOLLLLLLLLOD',
-  'DOOOOOOOOOOD',
-  'DOOOOOOOOOOD',
-  'DODDDDDDDDOD',
-  'DODOOOOOODOD',
-  'DODOOOOOODYD',
-  'DODOOOOOODOD',
-  'DODOOOOOODOD',
-  'DODOOOOOODOD',
-  'DODDDDDDDDOD',
-  'DOOOOOOOOOOD',
-  'DDDDDDDDDDDD',
-]);
-const EXIT_SIGN = sprite(['PPPPPP', 'PWPPWP', 'PPPPPP']);
+  'kkkkkkkkkkkk',
+  'kbbbbbbbbbck',
+  'kb22222224dk',
+  'kb2hggggG4dk',
+  'kb2ggggGG4dk',
+  'kb2gggGGG4dk',
+  'kb2gGGGGG4dk',
+  'kb24444444dk',
+  'kb23333334dk',
+  'kb24444444dk',
+  'kb24333324dk',
+  'kb2433332ydk',
+  'kb24333324dk',
+  'kb24333324dk',
+  'kb24222224dk',
+  'kb23333334dk',
+  'kkkkkkkkkkkk',
+], { ...WOODS, ...tones(DARK_WOOD, 'abcdek'), ...tones(GLASS, 'hgG'), y: GOLD.light });
+const EXIT_SIGN = sprite(['hllllm', 'lwllwd', 'mddddd'], { ...tones(GREEN, 'hlmd'), w: WHITE.hi });
 const doorWidth = (p) => DOOR.w * p;
 
 function drawDoor(g, left, wall, { p, u, sign = true, world }) {
@@ -422,28 +511,43 @@ function drawDoor(g, left, wall, { p, u, sign = true, world }) {
   const look = WORLD_LOOK[world]?.door;
   drawSprite(g, look ? recolor(DOOR, look) : DOOR, left, top, p);
   if (sign) drawSprite(g, EXIT_SIGN, left + 3 * p, top - 4 * p, p);
-  g.fillStyle = INK.H;
-  g.fillRect(Math.round(left - u(6)), Math.round(wall + u(6)), Math.round(DOOR.w * p + u(12)), Math.round(u(9)));
+  paintMat(g, left - u(6), wall + u(6), DOOR.w * p + u(12), u(9), p);
+}
+
+// A doormat: outlined, its fibres in stripes.
+function paintMat(g, x, y, w, h, p) {
+  x = Math.round(x);
+  y = Math.round(y);
+  w = Math.round(w / p) * p;
+  h = Math.max(3 * p, Math.round(h / p) * p);
+  g.fillStyle = CLAY.line;
+  g.fillRect(x, y, w, h);
+  g.fillStyle = CLAY.mid;
+  g.fillRect(x + p, y + p, w - 2 * p, h - 2 * p);
+  g.fillStyle = CLAY.light;
+  for (let sx = x + p; sx < x + w - p; sx += 2 * p) g.fillRect(sx, y + p, p, h - 2 * p);
+  g.fillStyle = CLAY.dark;
+  g.fillRect(x + p, y + h - 2 * p, w - 2 * p, p);
 }
 
 // A fireplace built into the wall: stone surround, wooden mantel, logs. The
 // fire is drawn on top while it is lit: autumn evenings, and all winter.
 const FIREPLACE = sprite([
-  'DDDDDDDDDDDDDDDDDD',
-  '.HHHHHHHHHHHHHHHH.',
-  '.AGAAGAAGAAGAAGAA.',
-  '.AAAAAAAAAAAAAAAA.',
-  '.AGAKKKKKKKKKKAGA.',
-  '.AAKKKKKKKKKKKKAA.',
-  '.GAKKKKKKKKKKKKGA.',
-  '.AAKKKKKKKKKKKKAA.',
-  '.AGKKKKKKKKKKKKAG.',
-  '.AAKKKKKKKKKKKKAA.',
-  '.GAKKKKKKKKKKKKGA.',
-  '.AAKKHHHHHHHHKKAA.',
-  '.AGKHHDHHDHHHHKAG.',
-  'GGGGGGGGGGGGGGGGGG',
-]);
+  '011111111111111110',
+  '.0444444444444440.',
+  'kabbcabbcabbcabbck',
+  'kbccdbcdbccdbcccdk',
+  'kabckkkkkkkkkkabck',
+  'kabksssssssssskcdk',
+  'kbdksSsssSsssskbck',
+  'kabksssssssssskcdk',
+  'kbdkssSsssSssskbck',
+  'kabksssssssssskcdk',
+  'kbdksSsssSsssskbck',
+  'kabks23333334skcdk',
+  'kbdk34r33r3344kbck',
+  'kabbbbbbbbbbbbbbck',
+], { ...WOODS, ...tones(STONE, 'abcdek'), s: '#2c2422', S: '#3e322c', r: ORANGE.dark });
 // The season of the year each feast falls in, for the fire.
 const FEAST_SEASON = {
   noel: 'hiver', 'nouvel-an': 'hiver', buergbrennen: 'hiver', fuesend: 'hiver',
@@ -529,87 +633,206 @@ const themesOf = (world) => WORLD_THEMES[world] ?? THEMES;
 // hallways, the doors. No fireplace in a straw hut or a spaceship.
 const WORLD_LOOK = {
   mer: {
-    wallTop: '#c9a35a', wallEdge: '#7d5f30', door: { O: 'M', L: 'y' },
+    wallTop: '#c9a35a', wallEdge: '#7d5f30', door: swap(WOOD, SAND),
     hall: { wall: '#e6cf98', wallLow: '#d4b877', wallStyle: 'bamboo', base: '#a8834a', floor: '#efe0bb', line: '#dcc796', floorStyle: 'planks' },
   },
   espace: {
-    wallTop: '#4a525e', wallEdge: '#22272e', door: { D: 'K', O: 'G', L: 'o', Y: 'Y' },
+    wallTop: '#4a525e', wallEdge: '#22272e', door: { ...swap(WOOD, METAL), ...swap(DARK_WOOD, DARK_METAL) },
     hall: { wall: '#c9d1db', wallLow: '#b4bfcc', wallStyle: 'panels', base: '#7d8a99', floor: '#aab3be', line: '#8c96a2', floorStyle: 'grate' },
   },
 };
 const NO_FIRE = new Set(['mer', 'espace']);
 
+// Walls and floors, painted as tiles in the GBA way: textured but low in
+// contrast, so the furniture and the Clawds stand out. Every detail sits on
+// the grid of pixels, counted from the area's corner.
 function paintArea(g, x, y, w, h, wallH, u, theme) {
+  const p = u(5);
   const wallBottom = y + wallH;
-  g.fillStyle = theme.wall;
-  g.fillRect(x, y, w, wallH);
-  g.fillStyle = theme.wallLow;
-  if (theme.wallStyle === 'wainscot') {
-    const rail = y + Math.round(wallH * 0.55);
-    g.fillRect(x, rail, w, wallBottom - rail);
-    g.fillStyle = theme.base;
-    g.fillRect(x, rail, w, Math.max(2, u(3)));
-  } else if (theme.wallStyle === 'stripes') {
-    for (let sx = x + u(12); sx < x + w; sx += u(28)) g.fillRect(sx, y, u(12), wallH);
-  } else if (theme.wallStyle === 'bamboo') {
-    // Bamboo poles side by side, ringed at their nodes, under a straw fringe.
-    const pole = Math.max(3, u(10));
-    for (let sx = x, k = 0; sx < x + w; sx += pole, k++) {
-      const pw = Math.min(pole, x + w - sx);
-      g.fillStyle = k % 2 ? theme.wallLow : theme.wall;
-      g.fillRect(sx, y, pw, wallH);
-      g.fillStyle = theme.base;
-      g.fillRect(sx, y, 1, wallH);
-      for (let ny = y + u(16) + ((k * 37) % Math.max(1, u(30))); ny < wallBottom; ny += u(34)) g.fillRect(sx, ny, pw, Math.max(1, u(2)));
-    }
-    g.fillStyle = '#d9b866';
-    g.fillRect(x, y, w, u(10));
-    g.fillStyle = '#b8923f';
-    for (let sx = x, k = 0; sx < x + w; sx += u(6), k++) g.fillRect(sx, y + u(10), Math.max(1, u(3)), u(3 + ((k * 7) % 5)));
-  } else if (theme.wallStyle === 'panels') {
-    // Hull panels, riveted, with a light strip along the top half.
-    const pw = u(46);
-    const ph = Math.round(wallH / 2);
-    g.fillRect(x, y + ph, w, wallH - ph);
-    g.fillStyle = theme.base;
-    for (let sx = x + pw; sx < x + w; sx += pw) g.fillRect(sx, y, 1, wallH);
-    g.fillRect(x, y + ph, w, 1);
-    const dot = Math.max(1, u(2));
-    for (let sx = x + u(4); sx < x + w; sx += pw) for (const ry of [y + u(4), y + ph - u(5), y + ph + u(4)]) g.fillRect(sx, ry, dot, dot);
-    g.fillStyle = '#7fd6e8';
-    g.fillRect(x, y + Math.round(ph * 0.5), w, dot);
-  }
-  g.fillStyle = theme.base;
-  g.fillRect(x, wallBottom - u(6), w, u(6));
+  g.save();
+  g.beginPath();
+  g.rect(x, y, w, h);
+  g.clip();
+  paintWall(g, x, y, w, wallH, p, theme);
+  paintFloor(g, x, wallBottom, w, y + h - wallBottom, p, theme);
+  // A soft shadow along the foot of the wall.
+  g.fillStyle = SHADOW;
+  g.fillRect(x, wallBottom, w, p);
+  g.fillStyle = 'rgb(60 40 20 / 0.1)';
+  g.fillRect(x, wallBottom + p, w, p);
+  g.restore();
+}
 
-  g.fillStyle = theme.floor;
-  g.fillRect(x, wallBottom, w, h - wallH);
-  g.fillStyle = theme.line;
-  const floorH = y + h - wallBottom;
-  if (theme.floorStyle === 'tiles') {
-    const tile = u(56);
-    for (let ty = wallBottom + tile; ty < y + h; ty += tile) g.fillRect(x, ty, w, 1);
-    for (let tx = x + tile; tx < x + w; tx += tile) g.fillRect(tx, wallBottom, 1, floorH);
-  } else if (theme.floorStyle === 'planks') {
-    const plank = u(22);
-    const length = u(150);
-    for (let row = 0, ty = wallBottom; ty < y + h; row++, ty += plank) {
-      g.fillRect(x, ty, w, 1);
-      for (let tx = x + ((row * 59) % length); tx < x + w; tx += length) g.fillRect(tx, ty, 1, Math.min(plank, y + h - ty));
+const rect = (g, color, x, y, w, h) => {
+  g.fillStyle = color;
+  g.fillRect(x, y, w, h);
+};
+
+// Wallpaper: bands four pixels wide in two close tones, a small motif dotted over them.
+function wallpaper(g, x, top, w, bottom, p, base, alt, motif) {
+  rect(g, base, x, top, w, bottom - top);
+  g.fillStyle = alt;
+  for (let sx = x + 4 * p; sx < x + w; sx += 8 * p) g.fillRect(sx, top, 4 * p, bottom - top);
+  g.fillStyle = motif;
+  for (let row = 0, sy = top + 2 * p; sy < bottom - p; row++, sy += 4 * p) {
+    for (let sx = x + (row % 2 ? 5 : 1) * p; sx < x + w; sx += 8 * p) g.fillRect(sx, sy, p, p);
+  }
+}
+
+function paintWall(g, x, y, w, wallH, p, theme) {
+  const { wall, wallLow, base, wallStyle } = theme;
+  const bottom = y + wallH;
+  const motif = mixHex(wallLow, base, 0.55);
+  if (wallStyle === 'wainscot') {
+    // Wallpaper above a chair rail, beadboard below.
+    const rail = y + Math.round((wallH * 0.55) / p) * p;
+    wallpaper(g, x, y, w, rail, p, wall, mixHex(wall, wallLow, 0.35), motif);
+    rect(g, wallLow, x, rail, w, bottom - rail);
+    for (let sx = x + 2 * p; sx < x + w; sx += 4 * p) {
+      rect(g, darker(wallLow, 0.12), sx, rail, p, bottom - rail);
+      rect(g, lighter(wallLow, 0.3), sx + p, rail, p, bottom - rail);
     }
-  } else if (theme.floorStyle === 'grate') {
-    // Deck plating: a grid of plates, a bolt in each corner.
-    const cell = u(28);
-    const bar = Math.max(1, u(2));
-    for (let ty = wallBottom + cell; ty < y + h; ty += cell) g.fillRect(x, ty, w, bar);
-    for (let tx = x + cell; tx < x + w; tx += cell) g.fillRect(tx, wallBottom, bar, floorH);
-    for (let ty = wallBottom + u(5); ty < y + h; ty += cell) for (let tx = x + u(5); tx < x + w; tx += cell) g.fillRect(tx, ty, bar, bar);
+    rect(g, lighter(base, 0.35), x, rail, w, p);
+    rect(g, base, x, rail + p, w, p);
+    rect(g, darker(base, 0.3), x, rail + 2 * p, w, p);
+  } else if (wallStyle === 'stripes') {
+    rect(g, wall, x, y, w, wallH);
+    for (let sx = x + 3 * p; sx < x + w; sx += 6 * p) {
+      rect(g, wallLow, sx, y, 2 * p, wallH);
+      rect(g, mixHex(wall, wallLow, 0.5), sx + 2 * p, y, p, wallH);
+    }
+    g.fillStyle = motif;
+    for (let row = 0, sy = y + 3 * p; sy < bottom - p; row++, sy += 5 * p) {
+      for (let sx = x + p; sx < x + w; sx += 6 * p) g.fillRect(sx, sy, p, p);
+    }
+  } else if (wallStyle === 'bamboo') {
+    // Bamboo poles side by side, lit on their left, ringed at their nodes,
+    // under a straw fringe.
+    for (let sx = x, k = 0; sx < x + w; sx += 3 * p, k++) {
+      const tone = k % 2 ? wallLow : wall;
+      rect(g, tone, sx, y, 3 * p, wallH);
+      rect(g, lighter(tone, 0.3), sx, y, p, wallH);
+      rect(g, darker(tone, 0.25), sx + 2 * p, y, p, wallH);
+      for (let ny = y + (3 + ((k * 5) % 7)) * p; ny < bottom; ny += 7 * p) {
+        rect(g, base, sx, ny, 3 * p, p);
+        rect(g, lighter(tone, 0.4), sx, ny + p, 3 * p, p);
+      }
+    }
+    rect(g, '#e8cc80', x, y, w, p);
+    rect(g, '#d9b866', x, y + p, w, p);
+    g.fillStyle = '#b8923f';
+    for (let sx = x, k = 0; sx < x + w; sx += 2 * p, k++) g.fillRect(sx, y + 2 * p, p, (1 + ((k * 7) % 3)) * p);
+  } else if (wallStyle === 'panels') {
+    // Hull panels with bevelled edges and rivets, a light strip along the top half.
+    const ph = Math.round(wallH / 2 / p) * p;
+    const pw = 9 * p;
+    for (const [top, to, tone] of [[y, y + ph, wall], [y + ph, bottom, wallLow]]) {
+      rect(g, tone, x, top, w, to - top);
+      rect(g, lighter(tone, 0.4), x, top + p, w, p);
+      rect(g, darker(tone, 0.15), x, to - p, w, p);
+      rect(g, base, x, top, w, p);
+      for (let sx = x; sx < x + w; sx += pw) {
+        rect(g, base, sx, top, p, to - top);
+        rect(g, lighter(tone, 0.4), sx + p, top + p, p, to - top - 2 * p);
+        rect(g, darker(tone, 0.15), sx + pw - p, top + p, p, to - top - 2 * p);
+        for (const ry of [top + 2 * p, to - 3 * p]) {
+          rect(g, darker(base, 0.3), sx + 2 * p, ry, p, p);
+          rect(g, darker(base, 0.3), sx + pw - 3 * p, ry, p, p);
+        }
+      }
+    }
+    const strip = y + Math.round(ph / 2 / p) * p;
+    rect(g, '#c8f0f8', x, strip - p, w, p);
+    rect(g, '#7fd6e8', x, strip, w, p);
   } else {
-    // Carpet: a quiet, regular speckle.
-    const step = u(14);
-    for (let row = 0, ty = wallBottom + step / 2; ty < y + h; row++, ty += step) {
-      for (let tx = x + ((row % 2) * step) / 2; tx < x + w; tx += step) g.fillRect(tx, ty, 2, 2);
+    wallpaper(g, x, y, w, bottom, p, wall, mixHex(wall, wallLow, 0.4), motif);
+  }
+  // Crown moulding (not under a straw fringe), and the baseboard: lit top
+  // edge, its face, a dark foot.
+  if (wallStyle !== 'bamboo') {
+    rect(g, darker(base, 0.3), x, y, w, p);
+    rect(g, lighter(base, 0.25), x, y + p, w, p);
+  }
+  rect(g, lighter(base, 0.35), x, bottom - 3 * p, w, p);
+  rect(g, base, x, bottom - 2 * p, w, p);
+  rect(g, darker(base, 0.3), x, bottom - p, w, p);
+}
+
+// Fills a rectangle with a square tile of `size` cells, painted once by
+// `draw(ctx, p)` and repeated from the rectangle's corner.
+function fillTiled(g, x, y, w, h, size, p, draw) {
+  const tile = document.createElement('canvas');
+  tile.width = size * p;
+  tile.height = size * p;
+  draw(tile.getContext('2d'), p);
+  const pattern = g.createPattern(tile, 'repeat');
+  pattern.setTransform(new DOMMatrix([1, 0, 0, 1, x, y]));
+  g.fillStyle = pattern;
+  g.fillRect(x, y, w, h);
+}
+
+function paintFloor(g, x, top, w, h, p, theme) {
+  const { floor, line, floorStyle } = theme;
+  const seam = darker(line, 0.12);
+  const light = lighter(floor, 0.35);
+  rect(g, floor, x, top, w, h);
+  if (floorStyle === 'planks') {
+    // Rows of planks four pixels high: a lit edge, the board, a seam; staggered
+    // joints and a streak of grain here and there.
+    const length = 30;
+    for (let r = 0, ty = top; ty < top + h; r++, ty += 4 * p) {
+      rect(g, light, x, ty, w, p);
+      rect(g, seam, x, ty + 3 * p, w, p);
+      for (let c = ((r * 11) % length) - length; c * p < w; c += length) {
+        if (c >= 0) {
+          rect(g, seam, x + c * p, ty, p, 3 * p);
+          rect(g, light, x + (c + 1) * p, ty + p, p, 2 * p);
+        }
+        const gx = c + 4 + (hash(r, c) % 20);
+        if (gx >= 0) rect(g, line, x + gx * p, ty + (1 + (hash(c, r) % 2)) * p, 3 * p, p);
+      }
     }
+  } else if (floorStyle === 'tiles') {
+    // Square tiles, bevelled: lit on the top and left, shaded on the far
+    // sides, a seam between them and a speck or two.
+    const size = 12;
+    const shade = mixHex(floor, line, 0.45);
+    fillTiled(g, x, top, w, h, size, p, (t) => {
+      rect(t, floor, 0, 0, size * p, size * p);
+      rect(t, light, 0, 0, size * p, p);
+      rect(t, light, 0, 0, p, size * p);
+      rect(t, shade, 0, (size - 2) * p, size * p, p);
+      rect(t, shade, (size - 2) * p, 0, p, size * p);
+      rect(t, line, 0, (size - 1) * p, size * p, p);
+      rect(t, line, (size - 1) * p, 0, p, size * p);
+      rect(t, shade, 4 * p, 3 * p, p, p);
+      rect(t, shade, 7 * p, 7 * p, p, p);
+    });
+  } else if (floorStyle === 'grate') {
+    // Deck plating: plates with bevelled edges, a bolt in each corner.
+    const size = 6;
+    fillTiled(g, x, top, w, h, size, p, (t) => {
+      rect(t, floor, 0, 0, size * p, size * p);
+      rect(t, light, 0, 0, size * p, p);
+      rect(t, light, 0, 0, p, size * p);
+      rect(t, darker(floor, 0.15), 0, (size - 2) * p, size * p, p);
+      rect(t, darker(floor, 0.15), (size - 2) * p, 0, p, size * p);
+      rect(t, line, 0, (size - 1) * p, size * p, p);
+      rect(t, line, (size - 1) * p, 0, p, size * p);
+      rect(t, darker(line, 0.3), p, p, p, p);
+    });
+  } else {
+    // Carpet: a fine twill, a fleck of light now and then.
+    const size = 12;
+    fillTiled(g, x, top, w, h, size, p, (t) => {
+      rect(t, floor, 0, 0, size * p, size * p);
+      for (let cy = 0; cy < size; cy++) {
+        for (let cx = 0; cx < size; cx++) {
+          if ((cx + 2 * cy) % 4 === 0) rect(t, mixHex(floor, line, 0.8), cx * p, cy * p, p, p);
+          else if ((cx * 5 + cy * 7) % 23 === 0) rect(t, light, cx * p, cy * p, p, p);
+        }
+      }
+    });
   }
 }
 
@@ -633,33 +856,42 @@ function pixelEllipse(g, cx, cy, rx, ry, color, p) {
   }
 }
 
+// Rugs: outlined in a dark shade of their border, fringed at both ends.
 function paintRug(g, cx, cy, w, h, { colors: [border, fill, accent], style }, p) {
   w = Math.round(w / p) * p;
   h = Math.round(h / p) * p;
   const left = Math.round(cx - w / 2);
   const top = Math.round(cy - h / 2);
+  const line = darker(border, 0.45);
   if (style === 'round') {
-    pixelEllipse(g, cx, cy, w / 2, h / 2, border, p);
-    pixelEllipse(g, cx, cy, w / 2 - p, h / 2 - p, fill, p);
-    pixelEllipse(g, cx, cy, w / 2 - 3 * p, h / 2 - 3 * p, accent, p);
-    pixelEllipse(g, cx, cy, w / 2 - 4 * p, h / 2 - 4 * p, fill, p);
+    pixelEllipse(g, cx, cy, w / 2, h / 2, line, p);
+    pixelEllipse(g, cx, cy, w / 2 - p, h / 2 - p, border, p);
+    pixelEllipse(g, cx, cy, w / 2 - 2 * p, h / 2 - 2 * p, fill, p);
+    pixelEllipse(g, cx, cy, w / 2 - 4 * p, h / 2 - 4 * p, accent, p);
+    pixelEllipse(g, cx, cy, w / 2 - 5 * p, h / 2 - 5 * p, fill, p);
     return;
   }
-  g.fillStyle = border;
-  g.fillRect(left, top, w, h);
-  g.fillStyle = fill;
-  g.fillRect(left + p, top + p, w - 2 * p, h - 2 * p);
+  g.fillStyle = lighter(border, 0.5);
+  for (let y = top + p; y < top + h - p; y += 2 * p) {
+    g.fillRect(left - p, y, p, p);
+    g.fillRect(left + w, y, p, p);
+  }
+  rect(g, line, left, top, w, h);
+  rect(g, border, left + p, top + p, w - 2 * p, h - 2 * p);
+  rect(g, darker(border, 0.2), left + p, top + h - 2 * p, w - 2 * p, p);
+  rect(g, lighter(border, 0.25), left + p, top + p, w - 2 * p, p);
+  rect(g, fill, left + 2 * p, top + 2 * p, w - 4 * p, h - 4 * p);
   g.fillStyle = accent;
   if (style === 'stripes') {
-    for (let x = left + 3 * p; x < left + w - 3 * p; x += 4 * p) g.fillRect(x, top + 2 * p, p, h - 4 * p);
+    for (let x = left + 4 * p; x < left + w - 4 * p; x += 4 * p) g.fillRect(x, top + 3 * p, p, h - 6 * p);
   } else if (style === 'frame') {
     g.fillRect(left + 3 * p, top + 3 * p, w - 6 * p, h - 6 * p);
     g.fillStyle = fill;
     g.fillRect(left + 4 * p, top + 4 * p, w - 8 * p, h - 8 * p);
   } else if (style === 'checker') {
     const cell = 3 * p;
-    for (let y = top + 2 * p, j = 0; y + cell <= top + h - 2 * p; y += cell, j++) {
-      for (let x = left + 2 * p, i = 0; x + cell <= left + w - 2 * p; x += cell, i++) {
+    for (let y = top + 3 * p, j = 0; y + cell <= top + h - 3 * p; y += cell, j++) {
+      for (let x = left + 3 * p, i = 0; x + cell <= left + w - 3 * p; x += cell, i++) {
         if ((i + j) % 2) g.fillRect(x, y, cell, cell);
       }
     }
@@ -688,461 +920,443 @@ function paintNameplate(g, { name, cx, top }) {
 }
 
 const CABINET = sprite([
-  'GGGGGGGGGG',
-  'GAAAAAAAAG',
-  'GAAAKKAAAG',
-  'GAAAAAAAAG',
-  'GGGGGGGGGG',
-  'GAAAAAAAAG',
-  'GAAAKKAAAG',
-  'GAAAAAAAAG',
-  'GGGGGGGGGG',
-  'GAAAAAAAAG',
-  'GAAAKKAAAG',
-  'GAAAAAAAAG',
-  'GGGGGGGGGG',
-]);
+  'kkkkkkkkkk',
+  'kaaaaaaaak',
+  'kbbbbbbbck',
+  'kbccggccdk',
+  'kddddddddk',
+  'kbbbbbbbck',
+  'kbccggccdk',
+  'kddddddddk',
+  'kbbbbbbbck',
+  'kbccggccdk',
+  'kddddddddk',
+  'keeeeeeeek',
+  'kkkkkkkkkk',
+], { ...tones(GRAY, 'abcdek'), g: DARK_METAL.mid });
 
 const PRINTER = sprite([
-  '..WWWWWWWW..',
-  '..WWWWWWWW..',
-  'KKKKKKKKKKKK',
-  'KAAAAAAAARAK',
-  'KAAAAAAAAAAK',
-  'KKKKKKKKKKKK',
-  '.KWWWWWWWWK.',
-  '.DDDDDDDDDD.',
-  '.D........D.',
-  '.D........D.',
-  '.D........D.',
-]);
+  '..pwwwwwwp..',
+  '..pWWWWWWp..',
+  'kkkkkkkkkkkk',
+  'kbbbbbbbbgck',
+  'kcccccccccdk',
+  'kdeeeeeeeedk',
+  '.kwwwwwwwwk.',
+  '.0111111110.',
+  '.04......40.',
+  '.04......40.',
+  '.00......00.',
+], { ...METALS, ...WOODS, w: PAPER.hi, W: PAPER.mid, p: PAPER.deep, g: GREEN.light });
 
 const TABLE = sprite([
-  '..OOOOOOOOOOOOOOOOOOOO..',
-  '.OOOWWOOOOOOOOOOOOWWOOO.',
-  'OOOOWWOOOOOOOOOOOOWWOOOO',
-  '.DDDDDDDDDDDDDDDDDDDDDD.',
-  '..........DDDD..........',
-  '..........DDDD..........',
-  '..........DDDD..........',
-  '.........DDDDDD.........',
-]);
+  '..00000000000000000000..',
+  '.012vw222222222222vw220.',
+  '0233wx333333333333wx3340',
+  '.0555555555555555555550.',
+  '..........0340..........',
+  '..........0340..........',
+  '..........0340..........',
+  '.........033440.........',
+], { ...WOODS, ...tones(WHITE, 'vw.x') });
 
 const COOLER = sprite([
-  '..SSSS..',
-  '.SSSSSS.',
-  '.SSSSSS.',
-  '.SSSSSS.',
-  '..SSSS..',
-  'GGGGGGGG',
-  'GWWWWWWG',
-  'GWRWWBWG',
-  'GWWWWWWG',
-  'GWWWWWWG',
-  'GWWWWWWG',
-  'GWWWWWWG',
-  'GGGGGGGG',
-  'GG....GG',
-]);
+  '..kkkk..',
+  '.kabbck.',
+  '.kbccdk.',
+  '.kccddk.',
+  '..kkkk..',
+  'KKKKKKKK',
+  'KABBBBCK',
+  'KBrBBuCK',
+  'KBDDDDCK',
+  'KBBBBBCK',
+  'KBCCCCDK',
+  'KCCCCCDK',
+  'KKKKKKKK',
+  'KK....KK',
+], { ...tones(WATER, 'abcd.k'), ...tones(WHITE, 'ABCD.K'), r: RED.mid, u: BLUE.mid });
 
 
 // ------------------------------------------------ furniture for the shared office
 
 const SOFA = sprite([
-  '...NNNNNNNNNNNNNNNNNN...',
-  '..NBBBBBBBBNNBBBBBBBBN..',
-  '..NBBBBBBBBNNBBBBBBBBN..',
-  '..NBBBBBBBBNNBBBBBBBBN..',
-  'NNNNNNNNNNNNNNNNNNNNNNNN',
-  'NBBNBBBBBBBBBBBBBBBBNBBN',
-  'NBBNBBBBBBBBBBBBBBBBNBBN',
-  'NNNNNNNNNNNNNNNNNNNNNNNN',
-  '.HH..................HH.',
-]);
+  '...kkkkkkkkkkkkkkkkkk...',
+  '..khllllllmkkhllllllmk..',
+  '..klmmmmmmdkklmmmmmmdk..',
+  '..kmmmmmmmdkkmmmmmmmdk..',
+  'kkkkkkkkkkkkkkkkkkkkkkkk',
+  'khlkllllllllllllllllklmk',
+  'klmkddddddddddddddddkmdk',
+  'kkkkkkkkkkkkkkkkkkkkkkkk',
+  '.45..................45.',
+], { ...FABRIC, ...WOODS });
 
 const ARMCHAIR = sprite([
-  '..NNNNNNN..',
-  '.NBBBBBBBN.',
-  '.NBBBBBBBN.',
-  'NNNNNNNNNNN',
-  'NBNBBBBBNBN',
-  'NBNBBBBBNBN',
-  'NNNNNNNNNNN',
-  '.H.......H.',
-]);
+  '..kkkkkkk..',
+  '.khlllllmk.',
+  '.klmmmmmdk.',
+  'kkkkkkkkkkk',
+  'khklllllklk',
+  'klkdddddkdk',
+  'kkkkkkkkkkk',
+  '.4.......4.',
+], { ...FABRIC, ...WOODS });
 
 const LAMP = sprite([
-  '.YYYY.',
-  'YYYYYY',
-  'YYYYYY',
-  '.KKKK.',
-  ...Array(13).fill('..K...'),
-  '.KKK..',
-]);
+  '.kkkk.',
+  'khllmk',
+  'kmmmdk',
+  '.qqqq.',
+  '..g...',
+  '..g...',
+  '..g...',
+  '..g...',
+  '..g...',
+  '..g...',
+  '..g...',
+  '..g...',
+  '..g...',
+  '..g...',
+  '..g...',
+  '..g...',
+  '..g...',
+  '.qgq..',
+], { ...tones(YELLOW, 'hlmd.k'), q: DARK_METAL.line, g: DARK_METAL.light });
 
-const PLANT_TALL = sprite([
-  '....Q.....',
-  '..P.QP.Q..',
-  '.PPQPPQPP.',
-  'PPQPPQPPQP',
-  '.QPPQPPQP.',
-  'PPQPPQPQPP',
-  '.PQPPQPPQ.',
-  'PQPPQPPQPP',
-  '.PPQPPQPP.',
-  '..QPPQPQ..',
-  '...QPPQ...',
-  '....QP....',
-  '....Q.....',
-  '...HHHH...',
-  '..HHHHHH..',
-  '..HHHHHH..',
-  '...HHHH...',
-]);
+const PLANT_TALL = outlined([
+  '..........',
+  '....l.....',
+  '..h.lm.l..',
+  '.hlhlmmld.',
+  '.lhmlmdmd.',
+  '.hlmlddmd.',
+  '.lmlmmdmd.',
+  '.mlmdmdd..',
+  '.lmdmdmdd.',
+  '..mdmddd..',
+  '...mdmd...',
+  '....md....',
+  '....d.....',
+  '..ABBBBC..',
+  '...BCCD...',
+  '...CCDD...',
+  '..........',
+], GREENERY);
 
-const LOW_SHELF = sprite([
-  'DDDDDDDDDDDDDDDD',
-  'DRRBYDOOODNGGBND',
-  'DRRBYDOOODNGGBND',
-  'DDDDDDDDDDDDDDDD',
-  'DYNNBDGRRDOOOOOD',
-  'DYNNBDGRRDOOOOOD',
-  'DDDDDDDDDDDDDDDD',
-]);
-const LOW_SHELF_PLANT = sprite([
-  '...........PQ...',
-  '..........PQPQ..',
-  'DDDDDDDDDDDDDDDD',
-  'DRRBYDOOODNGGBND',
-  'DRRBYDOOODNGGBND',
-  'DDDDDDDDDDDDDDDD',
-  'DYNNBDGRRDOOOOOD',
-  'DYNNBDGRRDOOOOOD',
-  'DDDDDDDDDDDDDDDD',
-]);
+const LOW_SHELF = bookcase([
+  ['rRkkyYkkgGuU', 'rRwWyYkkgGuU'],
+  ['yYuUkkgGrRoO'],
+], { legs: false });
+const LOW_SHELF_PLANT = bookcase([
+  ['rRkkyYkkgGuU', 'rRwWyYkkgGuU'],
+  ['yYuUkkgGrRoO'],
+], { legs: false, top: ['...........lL...', '..........lLlL..'] });
 
 const PAINTING = sprite([
-  'DDDDDDDDDDDD',
-  'DSSSSSSSSSSD',
-  'DSSSYYSSSSSD',
-  'DSSSYYSSSSSD',
-  'DSSSSSSSPSSD',
-  'DSSSSSSPPPSD',
-  'DPPSSSPPPPPD',
-  'DPPPPPPPPPPD',
-  'DQQQQQQQQQQD',
-  'DDDDDDDDDDDD',
-]);
+  'kkkkkkkkkkkk',
+  'khlllllllldk',
+  'klsaasyyssdk',
+  'klssssyyssdk',
+  'klsssssgssdk',
+  'klgsssgggsdk',
+  'klggGsggGgdk',
+  'klGGqGGqGGdk',
+  'kmddddddddek',
+  'kkkkkkkkkkkk',
+], { ...tones(GOLD, 'hlmdek'), s: SCREEN.light, a: SCREEN.hi, y: YELLOW.light, g: GRASS.light, G: GRASS.mid, q: GRASS.dark });
 
 // Small pictures for the hallways, and now and then a room.
 const FRAMES = [
   sprite([ // landscape
-    'DDDDDDDD',
-    'DSSSSYSD',
-    'DSSSSSSD',
-    'DSSPSSSD',
-    'DPPPPPSD',
-    'DDDDDDDD',
-  ]),
+    '22222223',
+    '2ssssys4',
+    '2ssssss4',
+    '2ssgsss4',
+    '2ggGggs4',
+    '34444445',
+  ], { ...tones(DARK_WOOD, '.2345'), s: SCREEN.light, y: YELLOW.light, g: GRASS.light, G: GRASS.dark }),
   sprite([ // a portrait of a Clawd
-    'HHHHHHH',
-    'HwwwwwH',
-    'HTTTTTH',
-    'HTETETH',
-    'TTTTTTT',
-    'HTwTwTH',
-    'HHHHHHH',
-  ]),
+    'hhhhhhm',
+    'hwwwwwd',
+    'hcccccd',
+    'hcEcEcd',
+    'lcccccC',
+    'hCwCwCd',
+    'mdddddd',
+  ], { ...tones(GOLD, '.hmd'), w: PAPER.light, c: CLAWD.mid, l: CLAWD.light, C: CLAWD.dark }),
   sprite([ // abstract
-    'KKKKKKK',
-    'KRRWBBK',
-    'KRRWBBK',
-    'KWWWWWK',
-    'KYYWRRK',
-    'KKKKKKK',
-  ]),
+    'aaaaaab',
+    'arRwuUb',
+    'aRRwUUb',
+    'awwwwwb',
+    'ayYwrRb',
+    'abbbbbb',
+  ], {
+    a: DARK_METAL.light, b: DARK_METAL.deep, r: RED.light, R: RED.dark, u: BLUE.light, U: BLUE.dark,
+    w: PAPER.light, y: YELLOW.light, Y: YELLOW.dark,
+  }),
   sprite([ // flower
-    'AAAAAA',
-    'AWRWWA',
-    'ARYRWA',
-    'AWRWWA',
-    'AWPWWA',
-    'AWPPWA',
-    'AAAAAA',
-  ]),
+    'aaaaab',
+    'awrwwb',
+    'aryrwb',
+    'awRwwb',
+    'awgwwb',
+    'awggwb',
+    'abbbbb',
+  ], { a: STONE.light, b: STONE.dark, w: PAPER.light, r: RED.light, R: RED.dark, y: YELLOW.mid, g: LEAF.mid }),
 ];
 
 const FRIDGE = sprite([
-  'AAAAAAAAAA',
-  'AWWWWWWWWA',
-  'AWWWWWWGWA',
-  'AWWWWWWGWA',
-  'AWWWWWWWWA',
-  'AAAAAAAAAA',
-  'AWWWWWWWWA',
-  'AWRWWWWGWA',
-  'AWWWYWWGWA',
-  'AWWWWWWGWA',
-  'AWWWWWWWWA',
-  'AWWWWWWWWA',
-  'AWWWWWWWWA',
-  'AWWWWWWWWA',
-  'AAAAAAAAAA',
-  '.AA....AA.',
-]);
+  'KKKKKKKKKK',
+  'KABBBBBBCK',
+  'KBBBBBBgCK',
+  'KBBBBBBgCK',
+  'KCCCCCCCDK',
+  'KKKKKKKKKK',
+  'KABBBBBBCK',
+  'KBrBBBBgCK',
+  'KBBByBBgCK',
+  'KBBBBBBgCK',
+  'KBBBBBBBCK',
+  'KBBBBBBBCK',
+  'KBBBBBBBCK',
+  'KCCCCCCCDK',
+  'KKKKKKKKKK',
+  '.KK....KK.',
+], { ...tones(WHITE, 'ABCD.K'), g: METAL.dark, r: RED.mid, y: YELLOW.mid });
 
 const BIN = sprite([
-  'GGGGG',
-  '.AAA.',
-  '.AGA.',
-  '.AGA.',
-  '.AAA.',
-]);
+  'kaabk',
+  'kbcdk',
+  'kbcdk',
+  'kcddk',
+  '.kkk.',
+], tones(GRAY, 'abcd.k'));
 
-// The whiteboard on wheels, for the meeting corner.
-const BOARD_STAND = sprite([
-  'GGGGGGGGGGGGGGGGGGGGGGGG',
-  'GWWWWWWWWWWWWWWWWWWWWWWG',
-  'GWBBBWWWWRRWWWWWWWWWWWWG',
-  'GWWWBWWWRWWRWWWBBBBBWWWG',
-  'GWWBWWWWWRRWWWWWWWWWWWWG',
-  'GWBBBBWWWWWWWBBWWWWWWWWG',
-  'GWWWWWWWWWWWBWWBWWNNNWWG',
-  'GWWNNNNNNWWWWBBWWWWWWWWG',
-  'GGGGGGGGGGGGGGGGGGGGGGGG',
-  '...G................G...',
-  '...G................G...',
-  '...G................G...',
-  '..GGG..............GGG..',
-]);
 
 
 // ------------------------------------------------- bookcase and board models
 
-const SHELF_BINDERS = sprite([
-  'DDDDDDDDDDDDDDDD',
-  'DNNNNIIIIGGGGOOD',
-  'DNNNNIIIIGGGGOOD',
-  'DNNNNIIIIGGGGOOD',
-  'DDDDDDDDDDDDDDDD',
-  'DTTTTUUUOOOMMMMD',
-  'DTTTTUUUOOOMMMMD',
-  'DTTTTUUUOOOMMMMD',
-  'DDDDDDDDDDDDDDDD',
-  'DOOAAAAOOOOOOOOD',
-  'DOOAAAAOOGGGGOOD',
-  'DOOAAAAOOGGGGOOD',
-  'DDDDDDDDDDDDDDDD',
-  'DD............DD',
+const SHELF_BINDERS = bookcase([
+  ['uUuUgGgGrRkk', 'wUwUwGwGwRkk', 'uUuUgGgGrRkk'],
+  ['kktTtTaAaAkk', 'kktTtTaAaAeE', 'pPtTtTaAaAeE'],
+  ['eEeEeEkkuUuU', 'eEeEeEkkuUuU'],
 ]);
 
-const SHELF_DECO = sprite([
-  'DDDDDDDDDDDDDDDD',
-  'DRRBOOOOOOPQOOOD',
-  'DRRBOOOOOPQPQOOD',
-  'DRRBOOOOOOHHOOOD',
-  'DDDDDDDDDDDDDDDD',
-  'DOOXXOOOYNNGBBOD',
-  'DOOXXOOOYNNGBBOD',
-  'DOXXXXOOYNNGBBOD',
-  'DDDDDDDDDDDDDDDD',
-  'DFFJJMMOOOOOOOOD',
-  'DFFJJMMOOOWWOOOD',
-  'DFFJJMMOOOWWOOOD',
-  'DDDDDDDDDDDDDDDD',
-  'DD............DD',
+const SHELF_DECO = bookcase([
+  ['rRukkkkklLkk', 'rRUkkkklLlLk', 'rRUkkkkktTkk'],
+  ['kpPkkkyYuUgG', 'kpPkkkyYuUgG', 'pPpPkkyYuUgG'],
+  ['gGoOyYkkkkkk', 'gGoOyYkkwWkk'],
 ]);
 
 const SHELVES = [SHELF, SHELF, SHELF_BINDERS, SHELF_DECO];
-// Bookcase finishes: the frame (D) and back panel (O) in wood, white or dark.
-const FINISHES = { wood: {}, white: { D: 'A', O: 'W' }, dark: { D: 'K', O: 'G' } };
+// Bookcase finishes: the frame and back panel in wood, white or dark.
+const FINISHES = {
+  wood: {},
+  white: { ...swap(WOOD, WHITE), [SHELF_BACK]: WHITE.deep },
+  dark: { ...swap(WOOD, DARK_WOOD), [SHELF_BACK]: '#24160c' },
+};
 
-// Whiteboard faces, shared by the wall and the rolling versions.
+// Whiteboard faces, shared by the wall and the rolling versions: what is
+// drawn inside the frame (INK letters on the white `W`), and the frame's ramp.
 const BOARD_FACES = [
-  [
-    'GGGGGGGGGGGGGGGGGGGGGGGG',
-    'GWWWWWWWWWWWWWWWWWWWWWWG',
-    'GWBBBWWWWRRWWWWWWWWWWWWG',
-    'GWWWBWWWRWWRWWWBBBBBWWWG',
-    'GWWBWWWWWRRWWWWWWWWWWWWG',
-    'GWBBBBWWWWWWWBBWWWWWWWWG',
-    'GWWWWWWWWWWWBWWBWWNNNWWG',
-    'GWWNNNNNNWWWWBBWWWWWWWWG',
-    'GWWWWWWWWWWWWWWWWWWWWWWG',
-    'GGGGGGGGGGGGGGGGGGGGGGGG',
-  ],
-  [ // kanban, with sticky notes
-    'GGGGGGGGGGGGGGGGGGGGGGGG',
-    'GWWWWWWWWWWWWWWWWWWWWWWG',
-    'GWKKKKWWWKKKKWWWKKKKWWWG',
-    'GWWWWWWWAWWWWWWAWWWWWWWG',
-    'GWYYWWWWAXXWWWWAFFWWWWWG',
-    'GWYYWYYWAXXWWWWAFFWFFWWG',
-    'GWWWWYYWAWWWXXWAWWWFFWWG',
-    'GWYYWWWWAWWWXXWAWWWWWWWG',
-    'GWYYWWWWAWWWWWWAWWWWWWWG',
-    'GGGGGGGGGGGGGGGGGGGGGGGG',
-  ],
-  [ // bar chart and a trend line
-    'GGGGGGGGGGGGGGGGGGGGGGGG',
-    'GWWWWWWWWWWWWWWWWWWWWWWG',
-    'GWKWWWWWWWWWWWWWWWRWWWWG',
-    'GWKWWWWWWWWWWWWWRRWRWWWG',
-    'GWKWWWWBWWWWWRRWWWWWRWWG',
-    'GWKWWBWBWWBWRWWWWWWWWWWG',
-    'GWKWWBWBWWBWBWWWWWWWWWWG',
-    'GWKBWBWBWWBWBWBWWWWWWWWG',
-    'GWKKKKKKKKKKKKKKWWWWWWWG',
-    'GGGGGGGGGGGGGGGGGGGGGGGG',
-  ],
-  [ // cork board, pinned notes
-    'DDDDDDDDDDDDDDDDDDDDDDDD',
-    'DOOOOOOOOOOOOOOOOOOOOOOD',
-    'DOWWWOOORYYOOOOWWWWOOOOD',
-    'DOWWWOOOOYYOOOOWWWWOXXOD',
-    'DOWWWOROOOOOFFOWWWWOXXOD',
-    'DOOOOOWWWWOOFFOOOOOOOOOD',
-    'DORYYOWWWWOOOOOOBWWWOOOD',
-    'DOOYYOWWWWOOOOOOWWWWOOOD',
-    'DOOOOOOOOOOOOOOOOOOOOOOD',
-    'DDDDDDDDDDDDDDDDDDDDDDDD',
-  ],
+  {
+    inner: [
+      'WWWWWWWWWWWWWWWWWWWWWW',
+      'WBBBWWWWRRWWWWWWWWWWWW',
+      'WWWBWWWRWWRWWWBBBBBWWW',
+      'WWBWWWWWRRWWWWWWWWWWWW',
+      'WBBBBWWWWWWWBBWWWWWWWW',
+      'WWWWWWWWWWWBWWBWWNNNWW',
+      'WWNNNNNNWWWWBBWWWWWWWW',
+      'WWWWWWWWWWWWWWWWWWWWWW',
+    ],
+    frame: METAL,
+  },
+  { // kanban, with sticky notes
+    inner: [
+      'WWWWWWWWWWWWWWWWWWWWWW',
+      'WKKKKWWWKKKKWWWKKKKWWW',
+      'WWWWWWWAWWWWWWAWWWWWWW',
+      'WYYWWWWAXXWWWWAFFWWWWW',
+      'WYYWYYWAXXWWWWAFFWFFWW',
+      'WWWWYYWAWWWXXWAWWWFFWW',
+      'WYYWWWWAWWWXXWAWWWWWWW',
+      'WYYWWWWAWWWWWWAWWWWWWW',
+    ],
+    frame: METAL,
+  },
+  { // bar chart and a trend line
+    inner: [
+      'WWWWWWWWWWWWWWWWWWWWWW',
+      'WKWWWWWWWWWWWWWWWRWWWW',
+      'WKWWWWWWWWWWWWWRRWRWWW',
+      'WKWWWWBWWWWWRRWWWWWRWW',
+      'WKWWBWBWWBWRWWWWWWWWWW',
+      'WKWWBWBWWBWBWWWWWWWWWW',
+      'WKBWBWBWWBWBWBWWWWWWWW',
+      'WKKKKKKKKKKKKKKWWWWWWW',
+    ],
+    frame: METAL,
+  },
+  { // cork board, pinned notes
+    inner: [
+      'OOOOOOOOOOOOOOOOOOOOOO',
+      'OWWWOOORYYOOOOWWWWOOOO',
+      'OWWWOOOOYYOOOOWWWWOXXO',
+      'OWWWOROOOOOFFOWWWWOXXO',
+      'OOOOOWWWWOOFFOOOOOOOOO',
+      'ORYYOWWWWOOOOOOBWWWOOO',
+      'OOYYOWWWWOOOOOOWWWWOOO',
+      'OOOOOOOOOOOOOOOOOOOOOO',
+    ],
+    frame: DARK_WOOD,
+    cork: true,
+  },
 ];
-const BOARDS = BOARD_FACES.map((face, i) => sprite([...face, i === 3 ? '.'.repeat(24) : '..GGGGGGGGGGGGGGGGGGGG..']));
-const BOARD_STANDS = BOARD_FACES.map((face) => sprite([
-  ...face,
-  '...G................G...',
-  '...G................G...',
-  '...G................G...',
-  '..GGG..............GGG..',
+// The frame lit on its top and left; a cork face gets its grain.
+function boardSprite({ inner, frame, cork }, extra) {
+  const rows = [`${'1'.repeat(23)}2`, ...inner.map((r) => `1${r}3`), `2${'3'.repeat(23)}`, ...extra];
+  const s = sprite(rows, { ...tones(frame, '.123.4'), ...(cork ? { O: SAND.dark } : {}) });
+  if (cork) s.cells = s.cells.map(([x, y, c]) => [x, y, c === SAND.dark && hash(x, y) % 4 === 0 ? SAND.deep : c]);
+  return s;
+}
+const BOARDS = BOARD_FACES.map((face) => boardSprite(face, [face.cork ? '.'.repeat(24) : `..2RR2BB${'2'.repeat(14)}..`]));
+const BOARD_STANDS = BOARD_FACES.map((face) => boardSprite(face, [
+  '...3................3...',
+  '...3................3...',
+  '...3................3...',
+  '..434..............434..',
 ]));
+const BOARD = BOARDS[0];
 
 
 // ------------------------------------------------------------- more models
 
-const CACTUS = sprite([
-  '...PQ...',
-  '...PQ.P.',
-  '.P.PQ.PQ',
-  '.PQPQ.PQ',
-  '.PQPQPPQ',
-  '..QPQQ..',
-  '...PQ...',
-  '...PQ...',
-  '.HHHHHH.',
-  '.HHHHHH.',
-  '..HHHH..',
-]);
+const CACTUS = outlined([
+  '........',
+  '...hm...',
+  '.h.lm...',
+  '.l.lmhm.',
+  '.lmlmld.',
+  '..mlmd..',
+  '...lm...',
+  '...lm...',
+  '..ABBC..',
+  '..BCCD..',
+  '........',
+], GREENERY);
 
-const SNAKE_PLANT = sprite([
-  '.Y....Y.',
-  '.PY..YP.',
-  '.PP.YPP.',
-  'YPP.PPPY',
-  'PPQ.PQPP',
-  'PQQPPQQP',
-  'PQPPQQPP',
-  '.QPQPQP.',
-  '.HHHHHH.',
-  '.HHHHHH.',
-  '..HHHH..',
-]);
+const SNAKE_PLANT = outlined([
+  '........',
+  '.y....y.',
+  '.ly..yd.',
+  '.lm.yld.',
+  '.lmylmd.',
+  '.ldlmdd.',
+  '.lmdlmd.',
+  '..dmdd..',
+  '..ABBC..',
+  '..BCCD..',
+  '........',
+], { ...GREENERY, y: YELLOW.light });
 
-const FLOWERS = sprite([
-  '..R...Y.',
-  '.RYR.YRY',
-  '..R.P.Y.',
-  '.P.PPP..',
-  'PPQPQPP.',
-  '.QPPQP..',
-  '..HHHH..',
-  '..HHHH..',
-  '...HH...',
-]);
+const FLOWERS = outlined([
+  '........',
+  '..r..p..',
+  '.rYrpop.',
+  '..rl.p..',
+  '.l.ml.l.',
+  '.lmlmlm.',
+  '..ABBC..',
+  '..BCCD..',
+  '........',
+], { ...GREENERY, r: RED.light, Y: YELLOW.light, p: YELLOW.light, o: ORANGE.mid });
 
-const PALM = sprite([
-  'P.......Q.',
-  '.PP...QQ..',
-  '..PPQQP...',
-  'PPPQPQPPPQ',
-  '..QPPPQ...',
-  '.Q..P..PP.',
-  'Q...D....Q',
-  '....D.....',
-  '....D.....',
-  '....D.....',
-  '...DD.....',
-  '....D.....',
-  '....D.....',
-  '...HHHH...',
-  '..HHHHHH..',
-  '..HHHHHH..',
-  '...HHHH...',
-]);
+const PALM = outlined([
+  '..........',
+  '.hl....md.',
+  '...llhmd..',
+  '.hlhlmmdd.',
+  '.l.lmmd.d.',
+  '....34....',
+  '....34....',
+  '....34....',
+  '....34....',
+  '...34.....',
+  '...34.....',
+  '....34....',
+  '....34....',
+  '..ABBBBC..',
+  '...BCCD...',
+  '...CCDD...',
+  '..........',
+], { ...GREENERY, ...WOODS });
 
-const MONSTERA = sprite([
-  '...PP..QQ...',
-  '..PPPP.QQQ..',
-  '.PP.PPQQ.QQ.',
-  '.PPPP..QQQQ.',
-  'PP.PPPQQ.QQQ',
-  '.PPP.QQQQQ..',
-  '..PPQQP.PP..',
-  '.QQ.PQ.PPPP.',
-  'QQQQ.Q.P.PP.',
-  '.QQ..Q..PP..',
-  '.....Q......',
-  '....HHHH....',
-  '...HHHHHH...',
-  '...HHHHHH...',
-  '....HHHH....',
-]);
+const MONSTERA = outlined([
+  '............',
+  '...lh..md...',
+  '..lhll.mdd..',
+  '.lh.lmmd.dd.',
+  '.lhll..mddd.',
+  '.l.hlmmdd.d.',
+  '..lhm.lmdd..',
+  '.ml.lmd.mdd.',
+  '.mmm.m.dd.d.',
+  '..mm..m..d..',
+  '.....m......',
+  '...ABBBBC...',
+  '....BCCD....',
+  '....CCDD....',
+  '............',
+], GREENERY);
 
 const ARMCHAIR_ROUND = sprite([
-  '...NNNNN...',
-  '.NNBBBBBNN.',
-  'NBBBBBBBBBN',
-  'NBNNNNNNNBN',
-  'NBBBBBBBBBN',
-  '.NBBBBBBBN.',
-  '..NNNNNNN..',
-  '...H...H...',
-]);
+  '...kkkkk...',
+  '.kkhllllkk.',
+  'khllllllmmk',
+  'kmkkkkkkkdk',
+  'kmhlllllmdk',
+  '.kdddddddk.',
+  '..kkkkkkk..',
+  '...4...4...',
+], { ...FABRIC, ...WOODS });
 
 const WINGBACK = sprite([
-  '.NNNNNNNNN.',
-  'NNBBBBBBBNN',
-  'NNBBBBBBBNN',
-  'NNBBBBBBBNN',
-  'NNNNNNNNNNN',
-  'NBNBBBBBNBN',
-  'NBNBBBBBNBN',
-  'NNNNNNNNNNN',
-  '.D.......D.',
-  '.D.......D.',
-]);
+  '.kkkkkkkkk.',
+  'kmkhlllmkdk',
+  'kmklmmmdkdk',
+  'kmkmmmmdkdk',
+  'kkkkkkkkkkk',
+  'khklllllkmk',
+  'kmkdddddkdk',
+  'kkkkkkkkkkk',
+  '.4.......4.',
+  '.5.......5.',
+], { ...FABRIC, ...WOODS });
 
 const ARMCHAIR_WOOD = sprite([
-  '..BBBBBBBB..',
-  '..BBBBBBBB..',
-  '..BBBBBBBB..',
-  'DDDDDDDDDDDD',
-  'DBBBBBBBBBBD',
-  'DDDDDDDDDDDD',
-  '.D........D.',
-  'D..........D',
-]);
+  '..kkkkkkkk..',
+  '..khllllmk..',
+  '..klmmmmdk..',
+  '011111111110',
+  '03hllllllm40',
+  '044444444450',
+  '.4........4.',
+  '4..........4',
+], { ...FABRIC, ...WOODS });
 
 const SOFA_WOOD = sprite([
-  '..NNNNNNNNNNNNNNNNNNNN..',
-  '..NBBBBBBBBBNBBBBBBBBN..',
-  '..NBBBBBBBBBNBBBBBBBBN..',
-  'DDDDDDDDDDDDDDDDDDDDDDDD',
-  'DBBBBBBBBBBBBBBBBBBBBBBD',
-  'DDDDDDDDDDDDDDDDDDDDDDDD',
-  '.D....................D.',
-  'D......................D',
-]);
+  '..kkkkkkkkkkkkkkkkkkkk..',
+  '..khllllllllkhllllllmk..',
+  '..klmmmmmmmdklmmmmmmdk..',
+  '011111111111111111111110',
+  '03hllllllllllllllllllm40',
+  '044444444444444444444450',
+  '.4....................4.',
+  '4......................4',
+], { ...FABRIC, ...WOODS });
 
 // Row where a sitting Clawd's feet rest, per seat model.
 SOFA.seat = 7;
@@ -1157,14 +1371,9 @@ const TALL_PLANTS = [PLANT_TALL, PALM, MONSTERA];
 const ARMCHAIRS = [ARMCHAIR, ARMCHAIR_ROUND, WINGBACK, ARMCHAIR_WOOD];
 const SOFAS = [SOFA, SOFA_WOOD];
 
-const FABRICS = {
-  denim: { B: 'I', N: 'N' },
-  terracotta: { B: 'T', N: 'U' },
-  mustard: { B: 'M', N: 'V' },
-  sage: { B: 'F', N: 'J' },
-  rose: { B: 'X', N: 'Z' },
-  gray: { B: 'A', N: 'G' },
-};
+const FABRICS = { denim: DENIM, terracotta: TERRA, mustard: MUSTARD, sage: SAGE, rose: ROSE, gray: GRAY };
+// Pot colours of the ambiances.
+const POTS = { H: CLAY, T: TERRACOTTA, A: STONE, K: DARK_METAL, G: METAL };
 
 function mirror(s) {
   return { ...s, cells: s.cells.map(([x, y, c]) => [s.w - 1 - x, y, c]) };
@@ -1173,13 +1382,13 @@ const SIDE_DESK_LEFT = mirror(SIDE_DESK);
 
 // Desk lamp, switched on at night when someone works at the desk.
 const DESK_LAMP = sprite([
-  '..YYY',
-  '.YYYY',
-  '...K.',
-  '..K..',
-  '..K..',
-  '.KKK.',
-]);
+  '..hlm',
+  '.llmd',
+  '...g.',
+  '..g..',
+  '..g..',
+  '.ggG.',
+], { ...tones(YELLOW, 'hlmd'), g: DARK_METAL.light, G: DARK_METAL.dark });
 const DESK_LAMP_LEFT = mirror(DESK_LAMP);
 
 // Each desk gets for good either a lamp or the screen's backlight, picked from
@@ -1288,9 +1497,9 @@ function recolor(s, map) {
 // Picks models and colours for one room, always within its ambiance.
 function dressing(theme, random) {
   const pickOne = (list) => list[Math.floor(random() * list.length)];
-  const pot = (model) => recolor(model, { H: pickOne(theme.pots) });
+  const pot = (model) => recolor(model, swap(TERRACOTTA, POTS[pickOne(theme.pots)]));
   const upholster = (model) => {
-    const out = recolor(model, FABRICS[pickOne(theme.fabrics)]);
+    const out = recolor(model, swap(DENIM, FABRICS[pickOne(theme.fabrics)]));
     out.seat = model.seat;
     return out;
   };
@@ -1991,7 +2200,7 @@ const ROOM_DOOR = (u) => u(24); // from the room's left wall to its door
 const WALL_TOP = '#7d6a56'; // the walls seen from above
 const WALL_EDGE = '#4f4338';
 const THRESHOLD = '#c9b48f';
-const GLASS = '#d4e8f2';
+const GLASS_PANE = '#d4e8f2';
 const GLASS_FRAME = '#8d9aa1';
 const HALL_THEME = { wall: '#ece6d8', wallLow: '#e2dac8', wallStyle: 'plain', base: '#d3cab6', floor: '#efe8da', line: '#e2d9c7', floorStyle: 'tiles' };
 
@@ -2005,7 +2214,7 @@ function paintHall(g, { x0, x1, top, bottom, door, glass }, seed, { p, u, world 
   paintArea(g, x0, top, x1 - x0, bottom - top, wallH, u, theme);
   if (glass) {
     // A glass partition: panes between thin mullions, and a glass door.
-    g.fillStyle = GLASS;
+    g.fillStyle = GLASS_PANE;
     g.fillRect(x0, top, x1 - x0, wallH);
     g.fillStyle = GLASS_FRAME;
     g.fillRect(x0, top + wallH - u(6), x1 - x0, u(6));
@@ -2261,7 +2470,7 @@ export function buildOffice(width, viewHeight, names, { px = 5, layout = 'rooms'
       if (cell.hall && cell.glass) {
         g.fillStyle = GLASS_FRAME;
         g.fillRect(cell.x0, cell.top - wallT, cell.x1 - cell.x0, wallT);
-        g.fillStyle = GLASS;
+        g.fillStyle = GLASS_PANE;
         g.fillRect(cell.x0, cell.top - wallT + px, cell.x1 - cell.x0, wallT - 2 * px);
       } else if (cell.hall) opening(cell.door.x, cell.top - wallT, cell.door.w, wallT, true);
     }

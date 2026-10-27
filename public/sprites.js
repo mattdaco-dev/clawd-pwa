@@ -14,20 +14,104 @@ const OY = 13;
 class Frame {
   constructor() {
     this.px = new Map();
+    // Cells drawn while tag is 'fx' (sparkles, steam, confetti) stay flat and
+    // get no outline.
+    this.tag = null;
   }
 
   set(x, y, c) {
     if (x < 0 || x >= FRAME_W || y < 0 || y >= FRAME_H) return;
-    this.px.set(y * FRAME_W + x, c);
+    this.px.set(y * FRAME_W + x, [c, this.tag]);
   }
 
   bake() {
-    return [...this.px].map(([k, c]) => [k % FRAME_W, Math.floor(k / FRAME_W), c]);
+    const cells = [...this.px].map(([k, [c, tag]]) => [k % FRAME_W, Math.floor(k / FRAME_W), c, tag]);
+    return gbaPass(cells, { inBounds: (x, y) => x >= 0 && x < FRAME_W && y >= 0 && y < FRAME_H });
   }
 }
 
+// ------------------------------------------------------------- GBA shading
+// Overworld-sprite look (see gba-palette.js): light from the top left, a few
+// tones per colour and a 1px outline in a dark shade of the colour. Tones are
+// palette keys: the body C becomes Ch (highlight), Cl (light), C (mid), Cd
+// (dark), outlined with Co; any other key k gets kl, kd and its outline ko.
+
+// Body keys, outline excluded: costumes look for these to find the head.
+export const BODY_KEYS = new Set(['C', 'Ch', 'Cl', 'Cd']);
+// Ink, eyes and the sword's own outline stay as drawn.
+const FLAT = new Set(['K', 'E', 'D']);
+
+// cells: [x, y, key, tag?]. Returns [x, y, key] with toned keys, then the
+// outline cells on the empty neighbours for which inBounds and !occupied hold.
+export function gbaPass(cells, { flat = FLAT, noOutline = FLAT, inBounds = () => true, occupied = () => false } = {}) {
+  const grid = new Map();
+  const id = (x, y) => `${x},${y}`;
+  for (const [x, y, c, tag] of cells) grid.set(id(x, y), { c, tag });
+  const get = (x, y) => grid.get(id(x, y));
+  const body = (x, y) => {
+    const v = get(x, y);
+    return !!v && v.tag !== 'fx' && (v.c === 'C' || v.c === 'E');
+  };
+  const prop = (x, y) => {
+    const v = get(x, y);
+    return !!v && v.tag !== 'fx' && !body(x, y);
+  };
+  // Body below that is wider than a leg: a cell with only a leg under it is
+  // the bottom of the torso.
+  const solid = (x, y) => body(x, y) && (body(x - 1, y) || body(x + 1, y));
+  const widths = new Map();
+  for (const [, y, c, tag] of cells) if (c === 'C' && tag !== 'fx') widths.set(y, (widths.get(y) ?? 0) + 1);
+  const torsoTop = Math.min(...[...widths].filter(([, n]) => n >= 6).map(([y]) => y));
+
+  const bodyTone = (x, y) => {
+    if (!solid(x, y + 1)) return 'Cd';
+    if (!body(x, y - 1)) return y === torsoTop && (!body(x - 1, y) || !body(x - 2, y)) ? 'Ch' : 'Cl';
+    if (!body(x + 1, y)) return 'Cd';
+    if (!body(x - 1, y)) return y === torsoTop + 1 ? 'Ch' : solid(x, y + 2) ? 'Cl' : 'C';
+    return 'C';
+  };
+  const propTone = (x, y, c) => {
+    if (flat.has(c)) return c;
+    const [u, d, l, r] = [prop(x, y - 1), prop(x, y + 1), prop(x - 1, y), prop(x + 1, y)];
+    if (u && l && (!d || !r)) return `${c}d`;
+    if (d && r && (!u || !l)) return `${c}l`;
+    return c;
+  };
+
+  const out = [];
+  const edge = new Map();
+  for (const [x, y, c, tag] of cells) {
+    if (tag === 'fx') {
+      out.push([x, y, c]);
+      continue;
+    }
+    const isBody = body(x, y);
+    out.push([x, y, c === 'C' ? bodyTone(x, y) : isBody ? c : propTone(x, y, c)]);
+    if (!isBody && noOutline.has(c)) continue;
+    for (const [nx, ny] of [[x, y + 1], [x, y - 1], [x - 1, y], [x + 1, y]]) {
+      if (get(nx, ny) || !inBounds(nx, ny) || occupied(nx, ny)) continue;
+      const k = id(nx, ny);
+      // The body's outline wins over a prop's.
+      if (isBody) edge.set(k, [nx, ny, 'Co']);
+      else if (!edge.has(k)) edge.set(k, [nx, ny, `${c}o`]);
+    }
+  }
+  return out.concat([...edge.values()]);
+}
+
 // Pen drawing relative to Clawd's origin, shifted by (dx, dy).
-const pen = (f, dx = 0, dy = 0) => (x, y, c = 'C') => f.set(OX + dx + x, OY + dy + y, c);
+const pen = (f, dx = 0, dy = 0) => {
+  const p = (x, y, c = 'C') => f.set(OX + dx + x, OY + dy + y, c);
+  p.f = f;
+  return p;
+};
+
+// Draws effects (sparkles, steam, confetti): flat, no outline.
+function fx(p, draw) {
+  p.f.tag = 'fx';
+  draw();
+  p.f.tag = null;
+}
 
 function stamp(p, x, y, rows) {
   rows.forEach((row, j) => [...row].forEach((c, i) => {
@@ -198,9 +282,11 @@ const NOTE = ['.KK', '.K.', 'KK.', 'KK.'];
 function mug(p, x, y, t = null) {
   stamp(p, x, y, ['BBB.', 'BBBB', 'BBB.']);
   if (t === null) return;
-  p(x + (t % 2), y - 2, 'L');
-  p(x + 1 + ((t + 1) % 2), y - 3, 'L');
-  if (t % 4 < 2) p(x + 2, y - 4, 'L');
+  fx(p, () => {
+    p(x + (t % 2), y - 2, 'L');
+    p(x + 1 + ((t + 1) % 2), y - 3, 'L');
+    if (t % 4 < 2) p(x + 2, y - 4, 'L');
+  });
 }
 
 // A red cross in a speech bubble: something went wrong.
@@ -287,8 +373,10 @@ export const ANIMS = {
       stamp(p, -4, 1, BRICK);
       if (down) {
         stamp(p, 18, 5, ['H..', 'GGG']);
-        p(20, 7, 'A');
-        p(21, 7, 'A');
+        fx(p, () => {
+          p(20, 7, 'A');
+          p(21, 7, 'A');
+        });
       } else {
         stamp(p, 18, 0, ['.G', 'GG', 'GH', '.H']);
       }
@@ -306,7 +394,7 @@ export const ANIMS = {
       if (up) stamp(p, 16, -5, ['GGGG', '..H.', '..H.']);
       else if (hit) {
         stamp(p, 18, 4, ['H.', 'H.', 'GG', 'GG']);
-        for (const [x, y] of [[21, 6], [17, 8], [21, 9]]) p(x, y, 'Y');
+        fx(p, () => { for (const [x, y] of [[21, 6], [17, 8], [21, 9]]) p(x, y, 'Y'); });
       } else stamp(p, 18, 0, ['GGG', '.H.', '.H.']);
     }),
   },
@@ -323,8 +411,10 @@ export const ANIMS = {
       for (let k = 0; k <= 3; k++) p(hx + k, hy + Math.round(((by - hy) * k) / 3), 'H');
       stamp(p, bx, by, ['GG', 'GG']);
       if (phase === 1) stamp(p, bx - 1, by - 1, ['OOO']);
-      if (phase === 2) for (const [x, y] of [[23, -1], [24, 1], [22, -3]]) p(x, y, 'O');
-      if (phase === 0) for (const [x, y] of [[22, 9], [23, 9], [19, 9]]) p(x, y, 'O');
+      fx(p, () => {
+        if (phase === 2) for (const [x, y] of [[23, -1], [24, 1], [22, -3]]) p(x, y, 'O');
+        if (phase === 0) for (const [x, y] of [[22, 9], [23, 9], [19, 9]]) p(x, y, 'O');
+      });
     }),
   },
   // Building site, waiting for an answer: a STOP sign waved overhead.
@@ -430,9 +520,10 @@ export const ANIMS = {
     frames: frames(8, (f, i) => {
       const p = clawd(f, { eyes: i === 6 ? 'closed' : 'up', left: 'mid' });
       const dots = [0, 1, 2, 3, 3, 3, 0, 0][i];
-      if (dots >= 1) p(14, -2, 'G');
-      if (dots >= 2) stamp(p, 16, -5, ['GG', 'GG']);
-      if (dots >= 3) stamp(p, 19, -9, ['GGG', 'GGG', 'GGG']);
+      // White thought bubbles, outlined apart from each other.
+      if (dots >= 1) p(14, -2, 'W');
+      if (dots >= 2) stamp(p, 16, -5, ['WW', 'WW']);
+      if (dots >= 3) stamp(p, 19, -9, ['.W.', 'WWW', '.W.']);
     }),
   },
 
@@ -453,8 +544,10 @@ export const ANIMS = {
       // The sheet goes down into the slot, row 4: only what is still above it shows.
       const top = [null, -2, 0, 2][i] ?? null;
       if (top !== null) PAPER.forEach((row, j) => top + j < 4 && stamp(p, 18, top + j, [row]));
-      if (i === 4) for (const [x, y] of [[19, 2], [21, 1], [20, 3], [22, 2]]) p(x, y, (x + y) % 2 ? 'L' : 'W');
-      if (i === 5) for (const [x, y] of [[19, 0], [22, 0], [20, 1]]) p(x, y, 'L');
+      fx(p, () => {
+        if (i === 4) for (const [x, y] of [[19, 2], [21, 1], [20, 3], [22, 2]]) p(x, y, (x + y) % 2 ? 'L' : 'W');
+        if (i === 5) for (const [x, y] of [[19, 0], [22, 0], [20, 1]]) p(x, y, 'L');
+      });
     }),
   },
 
@@ -569,8 +662,7 @@ export const ANIMS = {
         p(x + 1, y + 1, 'Y');
         p(x, y + 2, 'Y');
       };
-      if (i % 2 === 0) sparkle(-2, -4 + (i % 4));
-      else sparkle(20, -3 - (i % 3));
+      fx(p, () => (i % 2 === 0 ? sparkle(-2, -4 + (i % 4)) : sparkle(20, -3 - (i % 3))));
     }),
   },
   ball: {
@@ -670,7 +762,7 @@ export const ANIMS = {
         const angle = ((i / 4) + k / 3) * Math.PI * 2;
         const x = Math.round(9 + 8 * Math.cos(angle));
         const y = Math.round(-3 + 2 * Math.sin(angle));
-        for (const [sx, sy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) p(x + sx, y + sy, 'Y');
+        fx(p, () => { for (const [sx, sy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) p(x + sx, y + sy, 'Y'); });
       }
     }),
   },
@@ -711,7 +803,7 @@ export const ANIMS = {
         right: i === 0 ? 'mid' : i <= 4 ? 'high' : 'out',
         legs: i === 5 ? 'tuck' : 'stand',
       });
-      if (i === 3) for (const [x, y] of [[19, -5], [21, -4], [20, -6], [18, -6], [21, -2]]) p(x, y, 'Y');
+      if (i === 3) fx(p, () => { for (const [x, y] of [[19, -5], [21, -4], [20, -6], [18, -6], [21, -2]]) p(x, y, 'Y'); });
     }),
   },
   // A coffee at the counter: steaming mug, a sip, a satisfied look.
@@ -781,7 +873,7 @@ export const ANIMS = {
       });
       if (i >= 1 && i <= 7) stamp(p, 13, -10 + (jump ? 2 : 0), OOPS);
       // A wisp of smoke over the head once the cross is gone.
-      if (i >= 8) for (const [x, y] of [[8, -2], [9, -3], [10, -4]].slice(0, i - 6)) p(x, y, 'G');
+      if (i >= 8) fx(p, () => { for (const [x, y] of [[8, -2], [9, -3], [10, -4]].slice(0, i - 6)) p(x, y, 'G'); });
     }),
   },
   // git commit: the work goes into a parcel, sealed and held up high.
@@ -802,7 +894,7 @@ export const ANIMS = {
       // Packed in front of it, then lifted over its head.
       if (i < 4) stamp(p, 6, 4 - (i === 3 ? 3 : 0), i === 0 ? PARCEL.map((r) => r.replaceAll('Y', 'H')) : PARCEL);
       else if (i <= 8) stamp(p, 6, -7 + (hop ? 0 : 1), PARCEL);
-      if (i >= 5 && i <= 8) for (const [x, y] of [[3, -8], [15, -9], [2, -4], [16, -5]].slice(0, i - 4)) p(x, y, 'Y');
+      if (i >= 5 && i <= 8) fx(p, () => { for (const [x, y] of [[3, -8], [15, -9], [2, -4], [16, -5]].slice(0, i - 4)) p(x, y, 'Y'); });
     }),
   },
   // Tests green: a tick pops up and it bounces.
@@ -840,7 +932,7 @@ export const ANIMS = {
       // Drops falling in two staggered columns.
       for (const [x, k] of [[7, 0], [10, 1], [12, 0]]) {
         const y = -5 + ((i + k * 2) % 4) * 1;
-        p(x, y, 'B');
+        fx(p, () => p(x, y, 'B'));
       }
     }),
   },
@@ -928,7 +1020,7 @@ export const ANIMS = {
         disc(p, 9, 5, 4, 'W');
       }
       if (i === 3) for (const [x, y] of RING) stamp(p, x, y, ['LL', 'LL']);
-      if (i === 4) for (const [x, y] of SPARKLES) p(x, y, 'Y');
+      if (i === 4) fx(p, () => { for (const [x, y] of SPARKLES) p(x, y, 'Y'); });
     }),
   },
   celebrate: {
@@ -946,7 +1038,7 @@ export const ANIMS = {
       });
       if (i >= 2) {
         const p = pen(f);
-        for (const [x, y, c] of CONFETTI) p(x, y + (i - 2) * 2, c);
+        fx(p, () => { for (const [x, y, c] of CONFETTI) p(x, y + (i - 2) * 2, c); });
       }
     }),
   },

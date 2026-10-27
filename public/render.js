@@ -1,4 +1,5 @@
 import { FRAME_W } from './sprites.js';
+import { CLAWD } from './gba-palette.js';
 
 export const BODY = '#d77757';
 
@@ -46,16 +47,55 @@ const INKS = {
   c: '#00a1de',
 };
 
+const rgb = (colour) => {
+  if (colour[0] === '#') {
+    const n = parseInt(colour.slice(1), 16);
+    return [n >> 16, (n >> 8) & 255, n & 255];
+  }
+  return colour.match(/\d+/g).slice(0, 3).map(Number);
+};
+const css = (c) => `rgb(${c.map(Math.round).join(', ')})`;
+const mix = (colour, target, amount) => css(rgb(colour).map((c, i) => c + (target[i] - c) * amount));
+
 function lighten(hex, amount) {
-  const n = parseInt(hex.slice(1), 16);
-  const mix = (c) => Math.round(c + (255 - c) * amount);
-  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map(mix);
-  return `rgb(${r}, ${g}, ${b})`;
+  return mix(hex, [255, 255, 255], amount);
 }
 
+// GBA tones of any colour (see gba-palette.js): h highlight, l light, d dark,
+// o outline (a dark shade of the colour, never black). Darker tones lean warm,
+// lighter ones cool a little less, like the hand-made ramps.
+export function toneOf(colour, tone) {
+  switch (tone) {
+    case 'h': return mix(colour, [255, 250, 240], 0.45);
+    case 'l': return mix(colour, [255, 248, 236], 0.22);
+    case 'd': return mix(colour, [40, 20, 40], 0.3);
+    case 'o': return mix(colour, [24, 12, 20], 0.62);
+    default: return colour;
+  }
+}
+
+// Body tones by frame key; a costume recolours the body through these.
+const BODY_TONE = { Ch: 'h', Cl: 'l', C: '', Cd: 'd', Co: 'o' };
+export const bodyTone = (colour, key) => toneOf(colour, BODY_TONE[key]);
+
+// Light, dark and outline keys for every ink (see gbaPass in sprites.js).
+const TONED = Object.fromEntries(Object.entries(INKS).flatMap(([k, c]) =>
+  ['l', 'd', 'o'].map((t) => [`${k}${t}`, toneOf(c, t)])));
+
+const SUB_BODY = (c) => lighten(c, 0.38);
+
 export const PALETTES = {
-  main: { ...INKS, C: BODY },
-  sub: { ...INKS, C: lighten(BODY, 0.38) },
+  main: { ...INKS, ...TONED, C: BODY, Ch: CLAWD.hi, Cl: CLAWD.light, Cd: CLAWD.dark, Co: CLAWD.line },
+  sub: {
+    ...INKS,
+    ...TONED,
+    C: SUB_BODY(BODY),
+    Ch: SUB_BODY(CLAWD.hi),
+    Cl: SUB_BODY(CLAWD.light),
+    Cd: SUB_BODY(CLAWD.dark),
+    // A lighter outline than the body's ramp, so it still reads as one.
+    Co: lighten(CLAWD.line, 0.2),
+  },
 };
 
 export function drawFrame(ctx, frame, x, y, scale, palette, flip = false) {

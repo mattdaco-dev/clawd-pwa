@@ -4,8 +4,10 @@
 // openings, the floor, then a piece of furniture per folder. How many steps a
 // session did comes from the server (kept per directory, so a reload resumes);
 // the demo makes them up as time goes by.
-import { INK, drawSprite, sprite } from './pixels.js';
+import { drawSprite } from './pixels.js';
 import { SITE_KIT } from './office.js';
+import { BLUE, BRICK, DARK_METAL, GLASS, GOLD, GREEN, METAL, PINK, RED, STONE, WHITE, WOOD, YELLOW } from './gba-palette.js';
+import { outlined } from './seasons.js';
 
 const { DESK, DESK_SURFACE, SHELF, BOARD, PLANT, CABINET, COOLER, PAINTING, seeded } = SITE_KIT;
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
@@ -29,122 +31,133 @@ function demoPauses(random) {
   });
 }
 
+// Colours, in the GBA style of gba-palette.js.
 const GROUND = '#d6c49b';
 const GROUND_DOTS = ['#c3ae82', '#e2d4b0', '#b9a378'];
-const MORTAR = '#e3d8c3';
-const BRICK = '#c8664a';
-const BRICK_LOW = '#b0553c';
-const WALL_TOP = '#9c5440';
-const WALL_EDGE = '#6e3b2c';
-const CAP = '#7d6a56';
+const MORTAR = '#e6dcc6';
+const PEBBLE = { light: '#efe4c6', mid: '#c4b088', dark: '#a48c62' };
 const CHALK = 'rgb(255 255 255 / 0.8)';
-const GLASS = '#d4e8f2';
-const THRESHOLD = '#c9b48f';
+const CARDBOARD = { hi: '#f4dca8', light: '#e0b878', mid: '#c8965a', dark: '#a07040', deep: '#7a5030', line: '#3e2814' };
+const TAPE = '#efe2bc';
 
-// The floor follows the language most files are written in.
+// The floor follows the language most files are written in. Each has its
+// base tones and a light `hi` and dark `lo` for edges and texture.
 const FLOORS = {
-  js: { style: 'planks', base: '#d9b27c', line: '#bf955f' },
-  py: { style: 'checker', base: '#e8eef3', alt: '#c9d8e5' },
-  metal: { style: 'plate', base: '#b7bdc3', line: '#98a0a7' },
-  jvm: { style: 'checker', base: '#d58a63', alt: '#c4764f' },
-  ruby: { style: 'checker', base: '#e3b7b7', alt: '#cf9c9c' },
-  php: { style: 'planks', base: '#b9a0cf', line: '#a088b8' },
-  swift: { style: 'checker', base: '#f1c9a5', alt: '#e3b088' },
-  other: { style: 'carpet', base: '#8fa3b8', line: '#7f93a8' },
+  js: { style: 'planks', base: '#d9b27c', line: '#bf955f', hi: '#e8c896', lo: '#a07a48' },
+  py: { style: 'checker', base: '#e8eef3', alt: '#c9d8e5', hi: '#f8fbfd', lo: '#aabccc' },
+  metal: { style: 'plate', base: '#b7bdc3', line: '#98a0a7', hi: '#e0e4e8', lo: '#7e868e' },
+  jvm: { style: 'checker', base: '#d58a63', alt: '#c4764f', hi: '#e8a682', lo: '#a85e3c' },
+  ruby: { style: 'checker', base: '#e3b7b7', alt: '#cf9c9c', hi: '#f2d0d0', lo: '#b48080' },
+  php: { style: 'planks', base: '#b9a0cf', line: '#a088b8', hi: '#ccb8de', lo: '#86709e' },
+  swift: { style: 'checker', base: '#f1c9a5', alt: '#e3b088', hi: '#fbdcc0', lo: '#c8946c' },
+  other: { style: 'carpet', base: '#8fa3b8', line: '#7f93a8', hi: '#a4b6c8', lo: '#6c7f94' },
 };
 
+const tones = (r) => ({ h: r.hi, l: r.light, m: r.mid, d: r.dark, e: r.deep });
+
 // Lab bench for the tests: flasks and a microscope.
-const BENCH = sprite([
-  '..W.....W.....W.....',
-  '..S....SSS....S...KK',
-  '.SSS...SBS...SRS..KG',
-  '.SPS...SBS...SRS.KK.',
-  '.SPS...SSS...SSS.KKK',
-  'OOOOOOOOOOOOOOOOOOOO',
-  'DDDDDDDDDDDDDDDDDDDD',
-  '.D................D.',
-  '.D................D.',
-  '.D................D.',
-]);
-const TOOLBOX = sprite([
-  '...KKKK...',
-  '...K..K...',
-  'RRRRRRRRRR',
-  'RRRRYYRRRR',
-  'RRRRRRRRRR',
-  'RRRRRRRRRR',
-]);
+const BENCH = outlined([
+  '..c.....c.....c.....',
+  '..g....wgg....g...kk',
+  '.wgg...wbg...wrg..kh',
+  '.gpg...gBg...gRg.kk.',
+  '.gPg...ggg...gRg.kkk',
+  'hllllllllllllllllllm',
+  'mmmmmmmmmmmmmmmmmmmd',
+  '.d................d.',
+  '.d................d.',
+  '.e................e.',
+], {
+  ...tones(WOOD), c: WOOD.light, g: GLASS.mid, w: GLASS.hi, p: GREEN.light, P: GREEN.mid,
+  b: BLUE.light, B: BLUE.mid, r: PINK.mid, R: RED.mid, k: DARK_METAL.mid,
+}, '#2a2018');
+const TOOLBOX = outlined([
+  '...kkkk...',
+  '...k..k...',
+  'hllllllllm',
+  'deeeyYeeee',
+  'lmmmmmmmmd',
+  'mmdddddddd',
+], { ...tones(RED), k: DARK_METAL.mid, y: GOLD.light, Y: GOLD.dark }, RED.line);
 // The CI: a conveyor belt with parcels, and its traffic light.
-const CONVEYOR = sprite([
-  '...................KKK',
-  '...................KRK',
-  '...................KYK',
-  '.....HHH...........KPK',
-  '.HHH.HYH...HHH.....KKK',
-  '.HYH.HHH...HYH......K.',
-  'GGGGGGGGGGGGGGGGGGG.K.',
-  'KAKAKAKAKAKAKAKAKAK.K.',
-  'GGGGGGGGGGGGGGGGGGG.K.',
-  '.K...............K..K.',
-  '.K...............K.KKK',
-]);
-const CONTAINER = sprite([
-  'NNNNNNNNNNNNNNNNNNNN',
-  'NIINIINIINIINIINIIIN',
-  'NIINIINIINIINIINIIIN',
-  'NIINIINIINIWWWWWWWIN',
-  'NIINIINIINIWNNNNNWIN',
-  'NIINIINIINIWWWWWWWIN',
-  'NIINIINIINIINIINIIIN',
-  'NIINIINIINIINIINIIIN',
-  'NNNNNNNNNNNNNNNNNNNN',
-  '.K................K.',
-]);
+const CONVEYOR = outlined([
+  '...................kkk',
+  '...................krk',
+  '...................kyk',
+  '.....hlm...........kgk',
+  '.hlm.lYd...hlm.....kkk',
+  '.lYd.mdd...lYd......s.',
+  'aaaaaaaaaaaaaaaaaaa.s.',
+  'wbwbwbwbwbwbwbwbwbw.s.',
+  'ddddddddddddddddddd.s.',
+  '.s...............s..s.',
+  '.s...............s.sss',
+], {
+  h: CARDBOARD.hi, l: CARDBOARD.light, m: CARDBOARD.mid, d: CARDBOARD.dark, Y: TAPE,
+  a: DARK_METAL.hi, w: METAL.mid, b: DARK_METAL.dark, k: DARK_METAL.deep, s: METAL.dark,
+  r: RED.light, y: YELLOW.light, g: GREEN.light,
+}, '#1e2028');
+// A shipping container: corrugated sides, a label plate.
+const CONTAINER_INK = { h: '#9ab4e0', l: '#6a8cc8', m: '#4a6aa8', d: '#34508a', e: '#22366a', w: WHITE.light, k: DARK_METAL.mid };
+const CONTAINER = outlined([
+  'hlllllllllllllllllld',
+  ...Array.from({ length: 7 }, (_, y) => Array.from({ length: 20 }, (_, x) => {
+    if (x === 0) return 'l';
+    if (x === 19) return 'e';
+    if (x >= 11 && x <= 17 && y >= 2 && y <= 4) return y === 3 && x > 11 && x < 17 ? 'k' : 'w';
+    return 'lmd'[x % 3];
+  }).join('')),
+  'eeeeeeeeeeeeeeeeeeee',
+  '.k................k.',
+], CONTAINER_INK, '#0c1428');
 // The project manifest: an electrical panel on the wall.
-const PANEL = sprite([
-  'GGGGGGGG',
-  'GAAAAAAG',
-  'GAKAKAKG',
-  'GAAAYAAG',
-  'GAAYYAAG',
-  'GAAAYAAG',
-  'GAKAKAKG',
-  'GGGGGGGG',
-]);
+const PANEL = outlined([
+  'hllllllm',
+  'lbbbbbbd',
+  'lbkbkbkd',
+  'lbbbYbbd',
+  'lbbYYbbd',
+  'lbbbYbbd',
+  'lbkbkbkd',
+  'mddddddd',
+], { h: METAL.hi, l: METAL.light, m: METAL.mid, d: METAL.dark, b: METAL.mid, k: DARK_METAL.dark, Y: GOLD.light }, METAL.line);
 // The dependencies: a stack of cartons in a corner.
-const CARTONS = sprite([
-  '...OOOOOOO....',
-  '...OOOWOOO....',
-  '...OOOWOOO....',
-  '...DDDDDDD....',
-  'OOOOOOOOOOOOOO',
-  'OOOWOOOOOOWOOO',
-  'OOOWOOOOOOWOOO',
-  'OOOWOOOOOOWOOO',
-  'DDDDDDDDDDDDDD',
-]);
+const CARTONS = outlined([
+  '...hlllllm....',
+  '...lmmYmmd....',
+  '...lmmYmmd....',
+  '...ddddddd....',
+  'hllllllllllllm',
+  'lmmYmmmmmmYmmd',
+  'lmmYmmmmmmYmmd',
+  'lmmYmmmmmmYmmd',
+  'deeeeeeeeeeeee',
+], { ...tones(CARDBOARD), Y: TAPE }, CARDBOARD.line);
 // Any other folder: a crate.
-const CRATE = sprite([
-  'HHHHHHHHHH',
-  'HDOOOOOODH',
-  'HODOOOODOH',
-  'HOODOODOOH',
-  'HOOODDOOOH',
-  'HOODOODOOH',
-  'HODOOOODOH',
-  'HHHHHHHHHH',
-]);
+const CRATE = outlined([
+  'hllllllllm',
+  'lemmmmmmed',
+  'lmemmmmemd',
+  'lmmemmemmd',
+  'lmmmeemmmd',
+  'lmmemmemmd',
+  'lmemmmmemd',
+  'mddddddddd',
+], tones(WOOD), WOOD.line);
 // The bricks still to lay, on a pallet, and the thermos for the break.
-const PILE = sprite([
-  '....TTTTTTTT......',
-  '....UUUUUUUU......',
-  '..TTTTTTTTTTTT....',
-  '..UUUUUUUUUUUU..RR',
-  'TTTTTTTTTTTTTTTTRR',
-  'UUUUUUUUUUUUUUUUGG',
-  'HHHHHHHHHHHHHHHHRR',
-  'H..H...HH...H..HRR',
-]);
+const PILE = outlined([
+  '....lllhlllh......',
+  '....mmmdmmmd......',
+  '..lllhlllhlllh....',
+  '..mmmdmmmdmmmd..cC',
+  'lllhlllhlllhlllhrR',
+  'mmmdmmmdmmmdmmmdwW',
+  'PPPPPPPPPPPPPPPprR',
+  'p..p...pp...p..prR',
+], {
+  l: BRICK.light, h: BRICK.hi, m: BRICK.mid, d: BRICK.dark, P: WOOD.light, p: WOOD.dark,
+  r: RED.light, R: RED.dark, c: METAL.light, C: METAL.dark, w: METAL.light, W: METAL.mid,
+}, '#2a1810');
 
 // Where each item goes: painted on the back wall, standing against it, or on the floor.
 const ITEMS = {
@@ -371,30 +384,67 @@ function paintRoom(g, room) {
     const y = wallBase - (k + 1) * COURSE * p;
     g.fillStyle = MORTAR;
     g.fillRect(left, y, roomW, COURSE * p);
-    g.fillStyle = k < 2 ? BRICK_LOW : BRICK;
+    // Each brick lit from the top left: a light top row, a dark right end;
+    // the two bottom courses, damp from the ground, a tone darker.
+    const [hi, light, mid, dark] = k < 2 ? [BRICK.light, BRICK.mid, BRICK.dark, BRICK.deep] : [BRICK.hi, BRICK.light, BRICK.mid, BRICK.dark];
     const offset = k % 2 ? (BRICK_W * p) / 2 : 0;
     for (let x = left - offset; x < right; x += BRICK_W * p) {
       const x0 = Math.max(left, x);
       const x1 = Math.min(right, x + BRICK_W * p - seam);
-      if (x1 > x0) g.fillRect(x0, y, x1 - x0, COURSE * p - seam);
+      if (x1 <= x0) continue;
+      const h = COURSE * p - seam;
+      g.fillStyle = mid;
+      g.fillRect(x0, y, x1 - x0, h);
+      g.fillStyle = light;
+      g.fillRect(x0, y, x1 - x0, p);
+      if (x === x0) {
+        g.fillStyle = hi;
+        g.fillRect(x0, y, p, p);
+      }
+      if (x1 === x + BRICK_W * p - seam) {
+        g.fillStyle = dark;
+        g.fillRect(x1 - p, y, p, h);
+      }
     }
   }
   if (courses === WALL / COURSE) {
-    g.fillStyle = CAP;
+    // A stone coping along the top.
+    g.fillStyle = STONE.line;
+    g.fillRect(left, top - 2 * p, roomW, p);
+    g.fillStyle = STONE.light;
     g.fillRect(left, top - p, roomW, p);
+    g.fillStyle = STONE.hi;
+    g.fillRect(left, top - p, roomW, Math.max(1, Math.round(p / 3)));
   }
   room.windows.forEach((w, k) => {
     if (done('window') <= k) return;
     const ww = WINDOW.w * p;
     const wh = WINDOW.h * p;
-    g.fillStyle = INK.W;
+    // Outline, a white frame shaded on its right and bottom, glass with glints, a stone sill.
+    g.fillStyle = WHITE.line;
+    g.fillRect(w.x - 2 * p, w.y - 2 * p, ww + 4 * p, wh + 4 * p);
+    g.fillStyle = WHITE.light;
     g.fillRect(w.x - p, w.y - p, ww + 2 * p, wh + 2 * p);
-    g.fillStyle = GLASS;
+    g.fillStyle = WHITE.dark;
+    g.fillRect(w.x + ww, w.y - p, p, wh + 2 * p);
+    g.fillRect(w.x - p, w.y + wh, ww + 2 * p, p);
+    g.fillStyle = GLASS.mid;
     g.fillRect(w.x, w.y, ww, wh);
-    g.fillStyle = INK.W;
+    g.fillStyle = GLASS.light;
+    g.fillRect(w.x, w.y, ww, p);
+    g.fillStyle = GLASS.dark;
+    g.fillRect(w.x, w.y + wh - p, ww, p);
+    g.fillStyle = GLASS.hi;
+    for (const gx of [w.x + 2 * p, w.x + ww / 2 + 2 * p]) {
+      g.fillRect(gx + p, w.y + p, p, p);
+      g.fillRect(gx, w.y + 2 * p, p, p);
+    }
+    g.fillStyle = WHITE.mid;
     g.fillRect(w.x + ww / 2 - p / 2, w.y, p, wh);
-    g.fillStyle = INK.A;
-    g.fillRect(w.x - 2 * p, w.y + wh + p, ww + 4 * p, p);
+    g.fillStyle = STONE.line;
+    g.fillRect(w.x - 3 * p, w.y + wh + p, ww + 6 * p, 2 * p);
+    g.fillStyle = STONE.light;
+    g.fillRect(w.x - 3 * p, w.y + wh + p, ww + 6 * p, p);
   });
   for (const it of room.items) {
     if (it.built && it.place === 'wall') drawSprite(g, it.s, it.left, it.top, p);
@@ -410,45 +460,88 @@ function paintRoom(g, room) {
 }
 
 function paintFloor(g, floor, x, y, w, h, p) {
+  const thin = Math.max(1, Math.round(p / 3));
   g.fillStyle = floor.base;
   g.fillRect(x, y, w, h);
   if (floor.style === 'planks') {
-    g.fillStyle = floor.line;
+    // Boards: a light top row, a dark seam, staggered joints and a little grain.
     for (let row = 0, yy = y; yy < y + h; row++, yy += 4 * p) {
-      g.fillRect(x, yy, w, Math.max(1, p / 3));
-      for (let xx = x + (row % 2 ? 9 : 3) * p; xx < x + w; xx += 12 * p) g.fillRect(xx, yy, Math.max(1, p / 3), Math.min(4 * p, y + h - yy));
+      g.fillStyle = floor.hi;
+      g.fillRect(x, yy, w, p);
+      g.fillStyle = floor.lo;
+      g.fillRect(x, yy, w, thin);
+      for (let xx = x + (row % 2 ? 9 : 3) * p; xx < x + w; xx += 12 * p) {
+        g.fillStyle = floor.lo;
+        g.fillRect(xx, yy, thin, Math.min(4 * p, y + h - yy));
+        g.fillStyle = floor.line;
+        g.fillRect(xx + 4 * p, yy + 2 * p, 3 * p, thin);
+      }
     }
   } else if (floor.style === 'checker') {
-    g.fillStyle = floor.alt;
+    // Tiles with a light top and left edge and a dark bottom and right one.
     const t = 6 * p;
-    for (let yy = 0; yy < h; yy += t) {
-      for (let xx = (yy / t) % 2 ? t : 0; xx < w; xx += 2 * t) g.fillRect(x + xx, y + yy, Math.min(t, w - xx), Math.min(t, h - yy));
+    for (let yy = 0, r = 0; yy < h; yy += t, r++) {
+      for (let xx = 0, c = 0; xx < w; xx += t, c++) {
+        const tw = Math.min(t, w - xx);
+        const th = Math.min(t, h - yy);
+        g.fillStyle = (r + c) % 2 ? floor.alt : floor.base;
+        g.fillRect(x + xx, y + yy, tw, th);
+        g.fillStyle = floor.hi;
+        g.fillRect(x + xx, y + yy, tw, thin);
+        g.fillRect(x + xx, y + yy, thin, th);
+        g.fillStyle = floor.lo;
+        g.fillRect(x + xx, y + yy + th - thin, tw, thin);
+        g.fillRect(x + xx + tw - thin, y + yy, thin, th);
+      }
+    }
+  } else if (floor.style === 'plate') {
+    // Checker plate: raised studs, lit on their top left.
+    const step = 5 * p;
+    for (let yy = p; yy < h - p; yy += step) {
+      for (let xx = ((yy / step) % 2 ? step / 2 : 0) + p; xx < w - p; xx += step) {
+        g.fillStyle = floor.hi;
+        g.fillRect(x + xx, y + yy, p, p);
+        g.fillStyle = floor.lo;
+        g.fillRect(x + xx + p, y + yy + p, p, p);
+      }
     }
   } else {
-    g.fillStyle = floor.line;
-    const step = floor.style === 'plate' ? 5 * p : 3 * p;
-    for (let yy = p; yy < h; yy += step) {
-      for (let xx = ((yy / step) % 2 ? step / 2 : 0) + p; xx < w; xx += step) g.fillRect(x + xx, y + yy, p, floor.style === 'plate' ? p : Math.max(1, p / 2));
+    // Carpet: a woven dot pattern in two tones.
+    const step = 3 * p;
+    for (let yy = p, r = 0; yy < h; yy += step, r++) {
+      for (let xx = (r % 2 ? step / 2 : 0) + p; xx < w; xx += step) {
+        g.fillStyle = r % 2 ? floor.line : floor.lo;
+        g.fillRect(x + xx, y + yy, p, Math.max(1, p / 2));
+        g.fillStyle = floor.hi;
+        g.fillRect(x + xx, y + yy - thin, p, thin);
+      }
     }
   }
 }
 
-// A wall seen from above: brick tops in a running bond, darker edges.
+// A wall seen from above: brick tops in a running bond, a light inner edge
+// and a dark outline on both sides.
 function topWall(g, x, y, w, h, p) {
-  g.fillStyle = WALL_TOP;
+  const edge = Math.max(1, Math.round(p / 2));
+  const horizontal = w > h;
+  g.fillStyle = BRICK.mid;
   g.fillRect(x, y, w, h);
   g.fillStyle = MORTAR;
-  const horizontal = w > h;
   if (horizontal) {
     for (let xx = x; xx < x + w; xx += BRICK_W * p) g.fillRect(xx, y, Math.max(1, p / 3), h);
   } else {
     for (let yy = y; yy < y + h; yy += BRICK_W * p) g.fillRect(x, yy, w, Math.max(1, p / 3));
   }
-  g.fillStyle = WALL_EDGE;
-  if (horizontal) g.fillRect(x, y + h - Math.max(1, p / 2), w, Math.max(1, p / 2));
-  else {
-    g.fillRect(x, y, Math.max(1, p / 2), h);
-    g.fillRect(x + w - Math.max(1, p / 2), y, Math.max(1, p / 2), h);
+  g.fillStyle = BRICK.light;
+  if (horizontal) g.fillRect(x, y + edge, w, edge);
+  else g.fillRect(x + edge, y, edge, h);
+  g.fillStyle = BRICK.line;
+  if (horizontal) {
+    g.fillRect(x, y, w, edge);
+    g.fillRect(x, y + h - edge, w, edge);
+  } else {
+    g.fillRect(x, y, edge, h);
+    g.fillRect(x + w - edge, y, edge, h);
   }
 }
 
@@ -468,11 +561,21 @@ function drawFront(ctx, room) {
     }
   }
   if (room.done('door')) {
-    ctx.fillStyle = THRESHOLD;
+    // A stone threshold between two wooden posts.
+    ctx.fillStyle = STONE.mid;
     ctx.fillRect(door.x0, y, door.x1 - door.x0, SIDE * p);
-    ctx.fillStyle = INK.H;
-    ctx.fillRect(door.x0 - p, y - 2 * p, p, SIDE * p + 2 * p);
-    ctx.fillRect(door.x1, y - 2 * p, p, SIDE * p + 2 * p);
+    ctx.fillStyle = STONE.light;
+    ctx.fillRect(door.x0, y, door.x1 - door.x0, p);
+    ctx.fillStyle = STONE.dark;
+    ctx.fillRect(door.x0, y + (SIDE - 1) * p, door.x1 - door.x0, p);
+    for (const px of [door.x0 - p, door.x1]) {
+      ctx.fillStyle = WOOD.line;
+      ctx.fillRect(px - p / 2, y - 3 * p, 2 * p, SIDE * p + 3 * p);
+      ctx.fillStyle = WOOD.mid;
+      ctx.fillRect(px, y - 2 * p, p, SIDE * p + p);
+      ctx.fillStyle = WOOD.light;
+      ctx.fillRect(px, y - 2 * p, Math.max(1, p / 2), SIDE * p + p);
+    }
   }
 }
 
@@ -494,6 +597,18 @@ export function buildSite(width, height, names, { px = 4, salt = '', sessions = 
   for (let i = 0; i < (width * height) / (60 * p * p); i++) {
     g.fillStyle = GROUND_DOTS[Math.floor(dots() * GROUND_DOTS.length)];
     g.fillRect(Math.floor((dots() * width) / p) * p, Math.floor((dots() * height) / p) * p, p, p);
+  }
+  // Pebbles here and there, lit on their top left.
+  for (let i = 0; i < (width * height) / (1600 * p * p); i++) {
+    const x = Math.floor((dots() * width) / p) * p;
+    const y = Math.floor((dots() * height) / p) * p;
+    g.fillStyle = PEBBLE.dark;
+    g.fillRect(x, y + p, 2 * p, p);
+    g.fillRect(x + 2 * p, y, p, p);
+    g.fillStyle = PEBBLE.light;
+    g.fillRect(x, y, p, p);
+    g.fillStyle = PEBBLE.mid;
+    g.fillRect(x + p, y, p, p);
   }
 
   const layer = document.createElement('canvas');
