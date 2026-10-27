@@ -271,7 +271,74 @@ const CONFETTI = [
 
 // ---------------------------------------------------------------- animations
 
+// Building site tools.
+const BRICK = ['TTTT', 'UUUU'];
+const STOP_SIGN = ['.RRRRR.', 'RRRRRRR', 'RWWWWWR', 'RRRRRRR', '.RRRRR.'];
+
 export const ANIMS = {
+  // Building site: laying bricks with a trowel, a brick ready in the other hand.
+  trowel: {
+    label: 'Lays bricks with a trowel',
+    fps: 5,
+    loop: true,
+    frames: frames(6, (f, i) => {
+      const down = i % 2 === 1;
+      const p = clawd(f, { eyes: i === 5 ? 'closed' : 'down', left: 'mid', right: down ? 'press' : 'mid' });
+      stamp(p, -4, 1, BRICK);
+      if (down) {
+        stamp(p, 18, 5, ['H..', 'GGG']);
+        p(20, 7, 'A');
+        p(21, 7, 'A');
+      } else {
+        stamp(p, 18, 0, ['.G', 'GG', 'GH', '.H']);
+      }
+    }),
+  },
+  // Building site: driving nails, sparks on every blow.
+  hammer: {
+    label: 'Hammers nails',
+    fps: 6,
+    loop: true,
+    frames: frames(6, (f, i) => {
+      const hit = i % 3 === 2;
+      const up = i % 3 === 0;
+      const p = clawd(f, { eyes: hit ? 'closed' : 'down', left: 'press', right: up ? 'high' : hit ? 'press' : 'mid' });
+      if (up) stamp(p, 16, -5, ['GGGG', '..H.', '..H.']);
+      else if (hit) {
+        stamp(p, 18, 4, ['H.', 'H.', 'GG', 'GG']);
+        for (const [x, y] of [[21, 6], [17, 8], [21, 9]]) p(x, y, 'Y');
+      } else stamp(p, 18, 0, ['GGG', '.H.', '.H.']);
+    }),
+  },
+  // Building site: spreading the screed for the floor, a shovelful at a time.
+  shovel: {
+    label: 'Spreads with a shovel',
+    fps: 5,
+    loop: true,
+    frames: frames(6, (f, i) => {
+      const phase = i % 3;
+      const p = clawd(f, { eyes: phase === 2 ? 'happy' : 'down', left: phase === 0 ? 'press' : 'mid', right: phase === 0 ? 'press' : phase === 1 ? 'mid' : 'lift' });
+      // The handle runs from the hands down to the blade, then the blade and its load.
+      const [hx, hy, bx, by] = [[17, 4, 20, 8], [17, 2, 20, 5], [17, 1, 20, 2]][phase];
+      for (let k = 0; k <= 3; k++) p(hx + k, hy + Math.round(((by - hy) * k) / 3), 'H');
+      stamp(p, bx, by, ['GG', 'GG']);
+      if (phase === 1) stamp(p, bx - 1, by - 1, ['OOO']);
+      if (phase === 2) for (const [x, y] of [[23, -1], [24, 1], [22, -3]]) p(x, y, 'O');
+      if (phase === 0) for (const [x, y] of [[22, 9], [23, 9], [19, 9]]) p(x, y, 'O');
+    }),
+  },
+  // Building site, waiting for an answer: a STOP sign waved overhead.
+  stop: {
+    label: 'Panneau STOP',
+    fps: 5,
+    loop: true,
+    frames: frames(6, (f, i) => {
+      const dy = i % 3 === 1 ? -1 : 0;
+      const p = clawd(f, { dy, eyes: i % 3 === 2 ? 'happy' : 'open', left: 'high', right: 'out', legs: dy ? 'tuck' : 'stand' });
+      for (let y = -6; y < 3; y++) p(1, y, 'K');
+      stamp(p, -2 + (i % 3 === 0 ? -1 : 0), -11, STOP_SIGN);
+    }),
+  },
   // Working
   'type-front': {
     label: 'Types on the keyboard',
@@ -920,6 +987,17 @@ export const GROUPS = [
       ['read', 'Read, Grep, Glob, alternating with the investigation'],
       ['globe', 'WebFetch, WebSearch, MCP tools'],
       ['think', 'Prompt received (UserPromptSubmit), handing off to a subagent'],
+    ],
+  },
+  {
+    id: 'site',
+    label: 'Building site',
+    hint: 'Building site mode: each session builds its room after the structure of its directory.',
+    items: [
+      ['trowel', 'Raises the walls, one row of bricks per tool used'],
+      ['hammer', 'Puts in the openings, the floor and the furniture'],
+      ['shovel', 'Lays the floor, one tile in two on average (the hammer does the rest)'],
+      ['stop', 'Waits for an input during the build'],
     ],
   },
   {

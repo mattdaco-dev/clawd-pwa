@@ -169,8 +169,8 @@ export function createDemoBar(root, model, scene, settings) {
       <div class="demo-row">
         <span class="demo-label">Backdrop</span>${seg('decor', Object.fromEntries(Object.entries(DECORS).map(([k, d]) => [k, d.label])), current.decor)}
         <span class="demo-label">Desk</span>${seg('desk', { off: 'No', on: 'Yes' }, current.desk, current.decor !== 'none')}
-        <span class="demo-label">Layout</span>${seg('layout', LAYOUTS, current.layout, current.decor === 'none')}
-        <label class="demo-label">Outside <select data-setting="outside"${current.decor === 'none' ? ' disabled' : ''}>${options(OUTSIDES, current.outside)}</select></label>
+        <span class="demo-label">Layout</span>${seg('layout', LAYOUTS, current.layout, current.decor !== 'open-space')}
+        <label class="demo-label">Outside <select data-setting="outside"${current.decor !== 'open-space' ? ' disabled' : ''}>${options(OUTSIDES, current.outside)}</select></label>
         <span class="demo-label">Pixels</span>${seg('px', Object.fromEntries(PIXEL_SIZES.map((n) => [n, n])), current.px)}
         <button type="button" data-act="randomize" title="Random backdrop, layout, outside, time, weather, season and sessions; the pixel size stays">Randomize all</button>
         <button type="button" data-act="reset" title="Menu settings and the three scripted sessions">Reset</button>
