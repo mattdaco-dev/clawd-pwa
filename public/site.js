@@ -629,7 +629,7 @@ export function buildSite(width, height, names, { px = 4, salt = '', sessions = 
         }
         // The name over the wall, and how far the work went until it is done.
         const total = room.steps.length;
-        const label = room.n < total ? `${room.name} · chantier ${Math.floor((room.n / total) * 100)} %` : room.name;
+        const label = room.n < total ? `${room.name} · building ${Math.floor((room.n / total) * 100)}%` : room.name;
         ctx.font = '600 12px ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#5a4a36';
