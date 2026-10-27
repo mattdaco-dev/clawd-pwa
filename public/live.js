@@ -6,6 +6,7 @@ import { currentWeather } from './weather.js';
 import { HARD_HATS, costumeFor, drawDressed } from './costumes.js';
 import { Cat } from './cat.js';
 import { worldOfDay } from './outdoors.js';
+import { createFx, focusMap, gradeFor } from './hd2d.js';
 
 // Subagents are drawn one pixel size smaller than their main agent (at 1, both are 1).
 const scaleFor = (kind, px) => (kind === 'main' ? px : Math.max(1, px - 1));
@@ -894,10 +895,11 @@ function agentsOf(snapshot) {
 // `demo` is set.
 export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = {}) {
   root.innerHTML = `
-    <div class="stage"><canvas></canvas><div class="agent-card" role="dialog" hidden></div></div>
+    <div class="stage"><canvas class="fx" hidden></canvas><canvas class="scene-2d"></canvas><div class="agent-card" role="dialog" hidden></div></div>
     <div class="live-bar"><span class="status" data-state="off">offline</span></div>`;
   const stage = root.querySelector('.stage');
-  const canvas = root.querySelector('canvas');
+  const canvas = root.querySelector('.scene-2d');
+  const fxCanvas = root.querySelector('.fx');
   const status = root.querySelector('.status');
   const card = root.querySelector('.agent-card');
 
@@ -923,6 +925,11 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
   let shown = null; // the Clawd whose card is open
   let cardAt = 0; // when the card's text was last refreshed
   let editing = false; // the name field is open: the card is not redrawn under it
+  // HD-2D rendering: made on first use, kept when switched off (a WebGL
+  // context is not given back), given up for good if WebGL fails.
+  let fx = null;
+  let fxBroken = false;
+  let fxKey = '';
 
   function resize() {
     width = stage.clientWidth;
@@ -959,6 +966,28 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
       critter.relocate();
     }
     if (!office.bare) cat.place(office, px, performance.now(), { season, salt: view.salt });
+  }
+
+  // The WebGL pass, when HD-2D is on and it works here; null otherwise.
+  function ensureFx() {
+    const on = settings.render === 'hd2d' && !fxBroken && !fx?.lost;
+    fxCanvas.hidden = !on;
+    if (!on) return null;
+    try {
+      fx ??= createFx(fxCanvas);
+    } catch (e) {
+      console.warn('HD-2D unavailable', e);
+    }
+    if (!fx) {
+      fxBroken = true;
+      fxCanvas.hidden = true;
+      return null;
+    }
+    if (fxKey !== officeKey) {
+      fxKey = officeKey;
+      fx.layout(canvas, width, height, focusMap(office, width, height, settings.px));
+    }
+    return fx;
   }
 
   // Whoever just finished working looks for an idle Clawd close by.
@@ -1069,8 +1098,9 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     const date = sceneDate(view.hour);
     if (!office.bare) cat.update(now, dt, [...critters.values()], daylight(date).night > 0.5);
 
+    const weather = view.weather === 'auto' ? currentWeather() : view.weather;
     ctx.drawImage(office.background, 0, 0, width, height);
-    office.overlay(ctx, date, view.weather === 'auto' ? currentWeather() : view.weather);
+    office.overlay(ctx, date, weather);
 
     // Furniture and Clawds back to front, so whoever stands lower is drawn over the rest.
     const scene = [
@@ -1095,6 +1125,13 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     }
     for (const duo of duos) duo.drawOver(ctx, now);
     if (!office.bare) cat.drawOver(ctx, now, dark);
+    // HD-2D: the scene drawn so far goes through the WebGL canvas underneath;
+    // this one is cleared and keeps the names, sharp, over it.
+    const pass = ensureFx();
+    if (pass) {
+      pass.render(canvas, gradeFor(date, weather), stage.scrollTop / height, viewHeight / height);
+      ctx.clearRect(0, 0, width, height);
+    }
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';

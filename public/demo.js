@@ -1,4 +1,4 @@
-import { DECORS, LAYOUTS, OUTSIDES, PIXEL_SIZES } from './decor.js';
+import { DECORS, LAYOUTS, OUTSIDES, PIXEL_SIZES, RENDERS } from './decor.js';
 import { sunTimes } from './sun.js';
 
 // The demo view: made-up sessions instead of the server's, and a bar to try
@@ -172,6 +172,7 @@ export function createDemoBar(root, model, scene, settings) {
         <span class="demo-label">Layout</span>${seg('layout', LAYOUTS, current.layout, current.decor !== 'open-space')}
         <label class="demo-label">Outside <select data-setting="outside"${current.decor !== 'open-space' ? ' disabled' : ''}>${options(OUTSIDES, current.outside)}</select></label>
         <span class="demo-label">Pixels</span>${seg('px', Object.fromEntries(PIXEL_SIZES.map((n) => [n, n])), current.px)}
+        <span class="demo-label">Rendering</span>${seg('render', RENDERS, current.render)}
         <button type="button" data-act="randomize" title="Random backdrop, layout, outside, time, weather, season and sessions; the pixel size stays">Randomize all</button>
         <button type="button" data-act="reset" title="Menu settings and the three scripted sessions">Reset</button>
         <button type="button" data-act="reseed"${current.decor === 'none' ? ' disabled' : ''}>Regenerate backdrop</button>

@@ -9,7 +9,8 @@ import { buildSite } from './site.js';
 export const LAYOUTS = { rooms: 'Rooms', shared: 'Shared open space' };
 export const PIXEL_SIZES = [1, 2, 3, 4, 5, 6];
 export const OUTSIDES = { random: 'Random', none: 'None', ...WORLDS };
-export const DEFAULT_SETTINGS = { decor: 'open-space', layout: 'rooms', px: 4, notify: 'off', outside: 'random', desk: 'off' };
+export const RENDERS = { classic: 'Classic', hd2d: 'HD-2D' };
+export const DEFAULT_SETTINGS = { decor: 'open-space', layout: 'rooms', px: 4, notify: 'off', outside: 'random', desk: 'off', render: 'classic' };
 
 // No furniture: an empty floor split in columns, no stations, Clawds wander anywhere.
 function buildBare(width, height, names, { px, desk = 'off', salt = '' }) {
