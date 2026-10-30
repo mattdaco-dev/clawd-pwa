@@ -931,6 +931,24 @@ export const ANIMS = {
       if (i === 4) for (const [x, y] of SPARKLES) p(x, y, 'Y');
     }),
   },
+  // A main agent calls a subagent up: arms raised over the pentacle, swaying.
+  summon: {
+    label: 'Summons a subagent',
+    fps: 4,
+    loop: true,
+    frames: frames(4, (f, i) => {
+      clawd(f, { dy: i % 2 ? -1 : 0, eyes: i === 3 ? 'closed' : 'up', left: 'high', right: 'high', legs: i % 2 ? 'tuck' : 'stand' });
+    }),
+  },
+  // The subagent climbs out of the portal, clawing at the air.
+  emerge: {
+    label: 'Rises from the portal',
+    fps: 6,
+    loop: true,
+    frames: frames(4, (f, i) => {
+      clawd(f, { eyes: 'wide', left: i % 2 ? 'high' : 'mid', right: i % 2 ? 'mid' : 'high' });
+    }),
+  },
   celebrate: {
     label: 'Celebrates',
     fps: 8,
@@ -1042,7 +1060,9 @@ export const GROUPS = [
     label: 'Transitions',
     hint: 'Played once, when the state changes.',
     items: [
-      ['arrive', 'SessionStart, SubagentStart'],
+      ['arrive', 'SessionStart, or SubagentStart without its main agent at hand'],
+      ['summon', 'SubagentStart: the main agent draws a pentacle on the floor'],
+      ['emerge', 'SubagentStart: the subagent rises from the portal, eyes red'],
       ['celebrate', 'Stop after some work'],
       ['high-five', 'Stop after some work, with an idle Clawd nearby'],
       ['handoff', 'SubagentStop: the subagent rejoins its main agent'],

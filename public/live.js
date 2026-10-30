@@ -175,6 +175,7 @@ class Critter {
 
   leave() {
     if (this.leaving) return;
+    this.summon?.end();
     this.delivering = null;
     this.leaving = true;
     this.duo?.quit(this);
@@ -195,6 +196,8 @@ class Critter {
       if (this.finished(now)) this.dead = true;
       return;
     }
+    // A ritual under way: the summoner keeps its arms up, the subagent rises.
+    if (this.summon || this.summoning) return;
     if (this.delivering) return this.deliver(now, dt);
     if (this.locked && !this.finished(now)) return;
     this.locked = false;
@@ -354,18 +357,235 @@ class Critter {
   }
 
   draw(ctx, now) {
+    // Still under the floor of the portal, or partly out of it.
+    const rise = this.summon ? this.summon.rise(now) : 1;
+    if (!rise) return;
     const anim = ANIMS[this.anim];
     const frame = anim.frames[frameIndex(anim, now - this.t0)];
     const x = Math.round(this.x);
     const y = Math.round(this.y);
-    if (frame.length) {
+    if (frame.length && rise === 1) {
       ctx.fillStyle = 'rgb(61 57 41 / 0.08)';
       ctx.beginPath();
       ctx.ellipse(x, y, 7.5 * this.scale, 1.6 * this.scale, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     const left = Math.round(this.x - CENTER * this.scale);
-    drawDressed(ctx, frame, left, y - FEET * this.scale, this.scale, PALETTES[this.kind], this.dir < 0, this.costume);
+    const palette = this.summon?.redEyes(now) ? RED_EYES : PALETTES[this.kind];
+    if (rise < 1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x - FRAME_W * this.scale, y - FRAME_H * this.scale, 2 * FRAME_W * this.scale, FRAME_H * this.scale);
+      ctx.clip();
+    }
+    const sunk = Math.round((1 - rise) * BURIED) * this.scale;
+    drawDressed(ctx, frame, left, y - FEET * this.scale + sunk, this.scale, palette, this.dir < 0, this.costume);
+    if (rise < 1) ctx.restore();
+  }
+}
+
+// A subagent is summoned: its main agent raises its arms, a pentacle draws
+// itself on the floor beside it, and the subagent rises out of it, eyes red,
+// among small flames. Times in ms from the start of the ritual.
+const RITUAL = { circle: 700, star: 1500, risen: 2700, flames: 3100, redEyes: 3400, end: 3800 };
+const PENTACLE_R = 13; // sprite pixels, half the width of the circle
+const SLANT = 0.42; // the circle lies on the floor, seen from above at a slant
+const PORTAL_GAP = 24; // sprite pixels from the summoner to the middle of the portal
+const BURIED = 18; // sprite pixels the subagent starts below the floor, hat included
+const PENTACLE = '#d62a1e';
+const PENTACLE_DARK = '#5e0d0a';
+const RED_EYES = { ...PALETTES.sub, E: '#ff2a1a' };
+const FLAMES = [
+  ['.Y.', 'YY.', 'YoY', 'ooR', '.R.'],
+  ['..Y', '.YY', 'YoY', 'Roo', '.R.'],
+  ['.Y.', '.YY', 'YoY', 'oRo', '.R.'],
+];
+
+// The pixels of the circle, then of the star, in the order they are drawn.
+function trace(points) {
+  const out = [];
+  for (const [x, y] of points) {
+    const p = [Math.round(x), Math.round(y)];
+    const prev = out[out.length - 1];
+    if (!prev || prev[0] !== p[0] || prev[1] !== p[1]) out.push(p);
+  }
+  return out;
+}
+const STAR_TIPS = Array.from({ length: 5 }, (_, k) => {
+  const a = -Math.PI / 2 + (k * 2 * Math.PI) / 5;
+  return [PENTACLE_R * Math.cos(a), PENTACLE_R * SLANT * Math.sin(a)];
+});
+const CIRCLE = trace(Array.from({ length: 200 }, (_, i) => {
+  const a = -Math.PI / 2 + (i / 200) * 2 * Math.PI;
+  return [PENTACLE_R * Math.cos(a), PENTACLE_R * SLANT * Math.sin(a)];
+}));
+const STAR = trace([0, 2, 4, 1, 3].flatMap((k, i, order) => {
+  const [ax, ay] = STAR_TIPS[k];
+  const [bx, by] = STAR_TIPS[order[(i + 1) % 5]];
+  return Array.from({ length: 40 }, (_, j) => [ax + ((bx - ax) * j) / 40, ay + ((by - ay) * j) / 40]);
+}));
+
+const ease = (t) => 1 - (1 - t) ** 2;
+const progress = (t, from, to) => clamp((t - from) / (to - from), 0, 1);
+
+// Where the portal opens beside the summoner: the side it faces, the other one,
+// then in front of it, unless another portal of its own is already there.
+function portalSpot(summoner, zone, summons) {
+  const s = summoner.scale;
+  const half = HALF_BODY * s;
+  const taken = summons.filter((m) => m.summoner === summoner);
+  const spots = [
+    { x: summoner.x + summoner.dir * PORTAL_GAP * s, y: summoner.y },
+    { x: summoner.x - summoner.dir * PORTAL_GAP * s, y: summoner.y },
+    { x: summoner.x, y: summoner.y + 16 * s },
+  ];
+  for (const spot of spots) {
+    spot.x = clamp(spot.x, zone.x0 + half, zone.x1 - half);
+    spot.y = clamp(spot.y, zone.y0, zone.y1);
+    const roomy = Math.hypot(spot.x - summoner.x, spot.y - summoner.y) > 12 * s;
+    if (roomy && !taken.some((m) => Math.hypot(m.x - spot.x, m.y - spot.y) < PENTACLE_R * s)) return spot;
+  }
+  return null;
+}
+
+class Summon {
+  constructor(summoner, sub, spot) {
+    this.summoner = summoner;
+    this.sub = sub;
+    this.x = Math.round(spot.x);
+    this.y = Math.round(spot.y);
+    this.t0 = null; // once the summoner is ready
+    sub.x = this.x;
+    sub.y = this.y;
+    sub.summon = this;
+    sub.play('emerge', Infinity, true);
+  }
+
+  update(now) {
+    if (this.over) return;
+    const { summoner } = this;
+    if (summoner.leaving || summoner.dead) return this.end();
+    if (this.t0 === null) {
+      // A main agent that just appeared finishes its own entrance first.
+      if (summoner.anim === 'arrive' && !summoner.finished(now)) return;
+      this.t0 = now;
+      summoner.duo?.quit(summoner);
+      summoner.release();
+      summoner.plan = null;
+      summoner.target = null;
+      summoner.dir = Math.sign(this.x - summoner.x) || summoner.dir;
+      summoner.summoning = (summoner.summoning ?? 0) + 1;
+      summoner.play('summon', Infinity, true);
+    }
+    const t = now - this.t0;
+    if (t >= RITUAL.risen && this.sub.anim === 'emerge') this.sub.play('breathe', Infinity, true);
+    if (t >= RITUAL.end) this.end();
+  }
+
+  end() {
+    if (this.over) return;
+    this.over = true;
+    const { summoner, sub } = this;
+    sub.summon = null;
+    sub.locked = false;
+    if (sub.anim === 'emerge') sub.play('arrive', 1, true);
+    if (this.t0 === null) return;
+    summoner.summoning -= 1;
+    if (summoner.summoning || summoner.leaving) return;
+    summoner.locked = false;
+    summoner.replan = true;
+  }
+
+  // 0 while the pentacle is drawn, up to 1 once the subagent stands on it.
+  rise(now) {
+    if (this.t0 === null) return 0;
+    return ease(progress(now - this.t0, RITUAL.star, RITUAL.risen));
+  }
+
+  redEyes(now) {
+    return this.t0 === null || now - this.t0 < RITUAL.redEyes;
+  }
+
+  fade(t) {
+    return 1 - progress(t, RITUAL.flames, RITUAL.end);
+  }
+
+  // The pentacle, painted on the floor under everything that stands.
+  drawFloor(ctx, now) {
+    if (this.t0 === null || this.over) return;
+    const t = now - this.t0;
+    const s = this.sub.scale;
+    ctx.save();
+    ctx.globalAlpha = this.fade(t);
+    // The opening the subagent climbs out of.
+    const open = Math.min(progress(t, RITUAL.circle, RITUAL.star), 1 - progress(t, RITUAL.risen, RITUAL.flames));
+    if (open > 0) {
+      ctx.fillStyle = 'rgb(40 4 4 / 0.85)';
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y - s, 8 * s * open, 3 * s * open, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const dot = (pixels, n) => {
+      for (let i = 0; i < n; i++) {
+        const [px, py] = pixels[i];
+        ctx.fillStyle = PENTACLE_DARK;
+        ctx.fillRect(this.x + px * s, this.y + (py + 1) * s, s, s);
+      }
+      ctx.fillStyle = PENTACLE;
+      for (let i = 0; i < n; i++) ctx.fillRect(this.x + pixels[i][0] * s, this.y + pixels[i][1] * s, s, s);
+    };
+    dot(CIRCLE, Math.round(CIRCLE.length * progress(t, 0, RITUAL.circle)));
+    dot(STAR, Math.round(STAR.length * progress(t, RITUAL.circle, RITUAL.star)));
+    ctx.restore();
+  }
+
+  // Flames on the tips of the star while the subagent comes out, the back ones
+  // behind it, the front ones in front.
+  flames(front) {
+    return {
+      y: this.y + (front ? 0.5 : -0.5),
+      draw: (ctx, now) => {
+        if (this.t0 === null || this.over) return;
+        const t = now - this.t0;
+        // Rows shown: they flare up, then die down.
+        const rows = Math.round(FLAMES[0].length * Math.min(progress(t, RITUAL.star, RITUAL.star + 250), 1 - progress(t, RITUAL.risen, RITUAL.flames)));
+        if (rows <= 0) return;
+        const s = this.sub.scale;
+        STAR_TIPS.forEach(([tx, ty], k) => {
+          if ((ty > 0) !== front) return;
+          const flame = FLAMES[(Math.floor(t / 110) + k) % FLAMES.length];
+          const left = this.x + (Math.round(tx) - 1) * s;
+          const base = this.y + Math.round(ty) * s;
+          for (let j = flame.length - rows; j < flame.length; j++) {
+            [...flame[j]].forEach((c, i) => {
+              if (c === '.') return;
+              ctx.fillStyle = PALETTES.main[c];
+              ctx.fillRect(left + i * s, base + (j - flame.length) * s, s, s);
+            });
+          }
+        });
+      },
+    };
+  }
+
+  // A red glow over the night, like the lamps.
+  drawOver(ctx, now) {
+    if (this.t0 === null || this.over) return;
+    const t = now - this.t0;
+    const glow = Math.min(progress(t, 0, RITUAL.star), this.fade(t)) * (0.85 + 0.15 * Math.sin(t / 60));
+    if (glow <= 0) return;
+    const s = this.sub.scale;
+    const r = PENTACLE_R * s * 1.6;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.translate(this.x, this.y);
+    ctx.scale(1, SLANT * 1.5);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    g.addColorStop(0, `rgb(255 60 30 / ${0.35 * glow})`);
+    g.addColorStop(1, 'rgb(255 60 30 / 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-r, -r, 2 * r, 2 * r);
+    ctx.restore();
   }
 }
 
@@ -903,6 +1123,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
 
   const critters = new Map();
   let duos = [];
+  let summons = [];
   const lastPairing = new Map(); // zone -> time of the last pairing attempt
   let snapshot = { sessions: [] };
   let connected = false;
@@ -1039,6 +1260,9 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
           ? new Critter(agent.kind, scale, parent.x + (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 12) * scale, parent.y + (Math.random() - 0.5) * 24 * scale)
           : new Critter(agent.kind, scale, zone.x0 + Math.random() * (zone.x1 - zone.x0), (zone.y0 + zone.y1) / 2);
         critters.set(agent.key, critter);
+        // Its main agent at hand calls it up through a portal.
+        const spot = parent && !parent.leaving && parent.zone === zone && portalSpot(parent, zone, summons);
+        if (spot) summons.push(new Summon(parent, critter, spot));
       }
       critter.label = agent.label;
       critter.info = agent;
@@ -1048,6 +1272,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
       critter.update(now, dt, agent, zone);
     }
 
+    for (const summon of summons) summon.update(now);
+    summons = summons.filter((m) => !m.over);
     for (const duo of duos) duo.update(now);
     duos = duos.filter((d) => !d.over);
     highFives(now);
@@ -1055,7 +1281,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
 
     const alive = new Set(agents.map((a) => a.key));
     for (const [key, critter] of critters) {
-      if (alive.has(key)) continue;
+      // Gone already: it hands its report over once out of the portal.
+      if (alive.has(key) || critter.summon) continue;
       const parent = critter.kind === 'sub' && critters.get(key.split('/')[0]);
       if (parent && alive.has(key.split('/')[0]) && parent.zone === critter.zone && !critter.leaving) {
         if (!critter.delivering) critter.handOver(parent, now);
@@ -1071,12 +1298,14 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
 
     ctx.drawImage(office.background, 0, 0, width, height);
     office.overlay(ctx, date, view.weather === 'auto' ? currentWeather() : view.weather);
+    for (const summon of summons) summon.drawFloor(ctx, now);
 
     // Furniture and Clawds back to front, so whoever stands lower is drawn over the rest.
     const scene = [
       ...office.props.map((p) => ({ y: p.base, draw: () => p.draw(ctx) })),
       ...[...critters.values()].map((c) => ({ y: c.y, draw: () => c.draw(ctx, now) })),
       ...duos.map((d) => ({ y: d.y, draw: () => d.draw(ctx, now) })),
+      ...summons.flatMap((m) => [m.flames(false), m.flames(true)]).map((f) => ({ y: f.y, draw: () => f.draw(ctx, now) })),
       ...(office.bare ? [] : [{ y: cat.key, draw: () => cat.draw(ctx, now) }]),
     ].sort((a, b) => a.y - b.y);
     for (const item of scene) item.draw();
@@ -1094,12 +1323,13 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
       if (level) drawLight(ctx, light, level);
     }
     for (const duo of duos) duo.drawOver(ctx, now);
+    for (const summon of summons) summon.drawOver(ctx, now);
     if (!office.bare) cat.drawOver(ctx, now, dark);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     for (const critter of critters.values()) {
-      if (critter.leaving) continue;
+      if (critter.leaving || critter.summon) continue;
       const main = critter.kind === 'main';
       ctx.font = main ? '600 13px ui-monospace, monospace' : '11px ui-monospace, monospace';
       ctx.fillStyle = dark ? (main ? '#f0eee6' : '#c9c5b9') : main ? '#3d3929' : '#8f8b82';
@@ -1136,7 +1366,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     let best = null;
     let bestDist = Infinity;
     for (const c of critters.values()) {
-      if (c.leaving) continue;
+      if (c.leaving || c.summon) continue;
       const inside = loose
         ? Math.abs(x - c.x) <= (HALF_BODY + 2) * c.scale && y >= c.y - (HEAD + 4) * c.scale && y <= c.y + 16 + c.scale
         : Math.abs(x - c.x) <= 6.5 * c.scale && y >= c.y - HEAD * c.scale && y <= c.y;
