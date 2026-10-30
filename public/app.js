@@ -1,4 +1,4 @@
-import { DECORS, DEFAULT_SETTINGS, LAYOUTS, OUTSIDES, PIXEL_SIZES, RENDERS } from './decor.js';
+import { DECORS, DEFAULT_SETTINGS, LAYOUTS, OUTSIDES, PIXEL_SIZES, RENDERS, STYLES } from './decor.js';
 import { createDemoBar, createDemoModel } from './demo.js';
 import { createGallery } from './gallery.js';
 import { createLive } from './live.js';
@@ -15,6 +15,7 @@ if (!(settings.outside in OUTSIDES)) settings.outside = DEFAULT_SETTINGS.outside
 if (!['on', 'off'].includes(settings.desk)) settings.desk = DEFAULT_SETTINGS.desk;
 if (!PIXEL_SIZES.includes(settings.px)) settings.px = DEFAULT_SETTINGS.px;
 if (!(settings.render in RENDERS)) settings.render = DEFAULT_SETTINGS.render;
+if (!(settings.style in STYLES)) settings.style = DEFAULT_SETTINGS.style;
 const canNotify = 'Notification' in window && 'serviceWorker' in navigator;
 if (!canNotify || Notification.permission !== 'granted') settings.notify = 'off';
 document.querySelector('[data-notify]').hidden = !canNotify;
@@ -26,7 +27,7 @@ const demoBar = createDemoBar(document.getElementById('demo'), demoModel, demo, 
 const views = {
   live,
   demo,
-  gallery: createGallery(document.getElementById('gallery')),
+  gallery: createGallery(document.getElementById('gallery'), { style: () => settings.style }),
 };
 
 const menuButton = document.querySelector('.menu-button');

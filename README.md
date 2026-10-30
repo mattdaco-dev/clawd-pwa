@@ -192,10 +192,14 @@ prompts in plain text.
 | `scripts/install-service.py` | Installs or removes the launchd service (macOS). |
 | `public/app.js` | Menu, settings, views, notifications, Picture-in-Picture window. |
 | `public/live.js` | The scene: Clawd behavior, multiplayer games, agent card. |
-| `public/sprites.js` | Every Clawd animation, as pixel grids. |
+| `public/sprites.js` | Every Clawd animation, as pixel grids, with the GBA shading pass. |
+| `public/style.js` | The drawing style, NES or GBA (Style setting). |
 | `public/office.js` | The indoor backdrop: rooms, open space, furniture, desks. |
 | `public/outdoors.js` | The outside views. |
 | `public/seasons.js`, `public/costumes.js` | Seasonal decorations, holidays and costumes. |
+| `public/site.js` | The building site backdrop. |
+| `public/nes/` | The same four backdrops (office, outdoors, seasons, site) in the NES style; the ones above are the GBA style. A change to a backdrop goes to both. |
+| `public/gba-palette.js` | The GBA style's colour ramps. |
 | `public/sun.js`, `public/weather.js` | Sunrise and sunset, weather. |
 | `public/cat.js` | The cat. |
 | `public/demo.js` | The Demo's made-up sessions and its settings bar. |

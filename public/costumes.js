@@ -4,6 +4,7 @@
 import { BODY_KEYS, FRAME_W, gbaPass } from './sprites.js';
 import { FLAGS } from './seasons.js';
 import { PALETTES, bodyTone, drawFrame } from './render.js';
+import { style } from './style.js';
 
 const INK = PALETTES.main;
 
@@ -322,8 +323,8 @@ function anatomy(frame) {
   return a;
 }
 
-// A hat's cells in frame coordinates, GBA-shaded and outlined like the
-// sprites; the outline stops where the frame already has something drawn.
+// A hat's cells in frame coordinates; in the GBA style shaded and outlined
+// like the sprites, the outline stopping where the frame already has something.
 const hats = new WeakMap();
 function hatCells(frame, hatOf, a) {
   let byHat = hats.get(frame);
@@ -331,9 +332,8 @@ function hatCells(frame, hatOf, a) {
   let cells = byHat.get(hatOf);
   if (cells) return cells;
   const taken = new Set(frame.filter(([, , c]) => c !== 'Co').map(([x, y]) => `${x},${y}`));
-  cells = gbaPass(hatOf(a).map(([dx, dy, c]) => [a.cx + dx, a.top + dy, c]), {
-    occupied: (x, y) => taken.has(`${x},${y}`),
-  });
+  cells = hatOf(a).map(([dx, dy, c]) => [a.cx + dx, a.top + dy, c]);
+  if (style === 'gba') cells = gbaPass(cells, { occupied: (x, y) => taken.has(`${x},${y}`) });
   byHat.set(hatOf, cells);
   return cells;
 }

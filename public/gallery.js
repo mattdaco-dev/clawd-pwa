@@ -1,4 +1,5 @@
-import { ANIMS, FRAME_H, FRAME_W, GROUPS } from './sprites.js';
+import { ANIMS, FRAME_H, FRAME_W, GROUPS, look } from './sprites.js';
+import { setStyle } from './style.js';
 import { PALETTES, drawFrame, fitCanvas } from './render.js';
 import { WAYS_IN, WAYS_OUT, ritualPreview } from './live.js';
 
@@ -8,7 +9,7 @@ const GAP = 12;
 const PAD = 8;
 const PAUSE_FRAMES = 6; // one-shot animations hold their last frame, then replay
 
-export function createGallery(root) {
+export function createGallery(root, { style = () => 'nes' } = {}) {
   const cards = [];
   const rituals = [];
 
@@ -72,11 +73,12 @@ export function createGallery(root) {
   const t0 = performance.now();
 
   function tick(now) {
+    setStyle(style());
     for (const { anim, ctx, width, height } of cards) {
       const n = anim.frames.length;
       // The first frame's timestamp can precede t0.
       const i = Math.max(0, Math.floor(((now - t0) * anim.fps) / 1000));
-      const frame = anim.frames[anim.loop ? i % n : Math.min(i % (n + PAUSE_FRAMES), n - 1)];
+      const frame = look(anim.frames[anim.loop ? i % n : Math.min(i % (n + PAUSE_FRAMES), n - 1)]);
       const ground = height - PAD / 2;
       ctx.clearRect(0, 0, width, height);
       drawFrame(ctx, frame, PAD, ground - FRAME_H * MAIN, MAIN, PALETTES.main);

@@ -4,6 +4,8 @@
 // C body, E eyes, K ink, W white, G gray, L puff, R red, B blue, N navy,
 // H brown, Y yellow, S glass, w sword blade.
 
+import { style } from './style.js';
+
 export const FRAME_W = 32;
 export const FRAME_H = 24;
 
@@ -24,10 +26,18 @@ class Frame {
     this.px.set(y * FRAME_W + x, [c, this.tag]);
   }
 
+  // The flat NES frame, with its GBA version alongside (see look()).
   bake() {
     const cells = [...this.px].map(([k, [c, tag]]) => [k % FRAME_W, Math.floor(k / FRAME_W), c, tag]);
-    return gbaPass(cells, { inBounds: (x, y) => x >= 0 && x < FRAME_W && y >= 0 && y < FRAME_H });
+    const nes = cells.map(([x, y, c]) => [x, y, c]);
+    nes.gba = gbaPass(cells, { inBounds: (x, y) => x >= 0 && x < FRAME_W && y >= 0 && y < FRAME_H });
+    return nes;
   }
+}
+
+// A frame as the current style draws it.
+export function look(frame) {
+  return style === 'gba' ? frame.gba ?? frame : frame;
 }
 
 // ------------------------------------------------------------- GBA shading

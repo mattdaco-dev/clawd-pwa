@@ -4,6 +4,7 @@
 // through their doors.
 import { INK } from './pixels.js';
 import { gbaPass } from './sprites.js';
+import { style } from './style.js';
 
 // Facing right, feet on the bottom row. K fur, Y eyes, q nose; coats recolour them.
 const SIT = [
@@ -83,11 +84,12 @@ const STRIPES = {
 };
 const HEART = ['.R.R.', 'RRRRR', '.RRR.', '..R..'];
 
-// GBA look, like the Clawds: shaded fur and a 1px outline in a dark shade of
-// it. The eyes and nose stay flat; the stripes shade too, a tabby's
+// In the GBA style, like the Clawds: shaded fur and a 1px outline in a dark
+// shade of it. The eyes and nose stay flat; the stripes shade too, a tabby's
 // highlights stay on its fur. Cached by pose and coat.
 const shades = new Map();
 function shaded(cells, coat) {
+  if (style !== 'gba') return cells;
   const key = `${COATS.indexOf(coat)}:${cells.map(([i, j, k]) => `${i},${j},${k}`).join(';')}`;
   let out = shades.get(key);
   if (!out) {
@@ -98,7 +100,8 @@ function shaded(cells, coat) {
   }
   return out;
 }
-const HEART_CELLS = gbaPass(HEART.flatMap((row, j) => [...row].flatMap((k, i) => (k === '.' ? [] : [[i, j, k]]))));
+const HEART_NES = HEART.flatMap((row, j) => [...row].flatMap((k, i) => (k === '.' ? [] : [[i, j, k]])));
+const HEART_GBA = gbaPass(HEART_NES);
 
 // Coats: fur, stripes (none for a plain coat) and eyes, as palette keys.
 const COATS = [
@@ -498,7 +501,7 @@ export class Cat {
       const rise = Math.round(((1600 - (this.heartUntil - now)) / 1600) * 6) * s;
       const left = this.heartAt.x - Math.round(2.5 * s);
       const top = this.heartAt.y - 6 * s - rise;
-      for (const [i, j, k] of HEART_CELLS) {
+      for (const [i, j, k] of style === 'gba' ? HEART_GBA : HEART_NES) {
         ctx.fillStyle = INK[k];
         ctx.fillRect(left + i * s, top + j * s, s, s);
       }

@@ -1,4 +1,5 @@
-import { ANIMS, BALL, FRAME_H, FRAME_W, PASS } from './sprites.js';
+import { ANIMS, BALL, FRAME_H, FRAME_W, PASS, look } from './sprites.js';
+import { setStyle } from './style.js';
 import { PALETTES, cycleDone, fitCanvas, frameIndex, toneOf } from './render.js';
 import { DECORS, DEFAULT_SETTINGS } from './decor.js';
 import { daylight, drawLight, lightLevel, seasonOf } from './office.js';
@@ -365,7 +366,7 @@ class Critter {
     const rise = this.entrance?.rise(now) ?? 1;
     if (!rise) return;
     const anim = ANIMS[this.anim];
-    const frame = anim.frames[frameIndex(anim, now - this.t0)];
+    const frame = look(anim.frames[frameIndex(anim, now - this.t0)]);
     const x = Math.round(this.x);
     const y = Math.round(this.y);
     const exit = this.departure;
@@ -1866,15 +1867,15 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
   // Rebuilds the decor when the window, the settings or the list of sessions change.
   function ensureOffice(sessions) {
     const names = sessions.map((s) => s.name || s.id.slice(0, 8));
-    const { decor, layout, px, outside = 'random', desk = 'off' } = settings;
+    const { decor, layout, px, outside = 'random', desk = 'off', style = 'nes' } = settings;
     season = view.season === 'auto' ? seasonOf(sceneDate(view.hour)) : view.season;
     const world = outside === 'random' ? worldOfDay(sceneDate(view.hour), view.salt) : outside;
     // The building site is laid out after each session's directory.
     const sites = decor === 'chantier' ? sessions.map((s) => planKey(s.site?.plan)).join('|') : '';
-    const key = `${decor}|${desk}|${layout}|${px}|${season}|${world}|${view.salt}|${width}x${viewHeight}|${names.join('|')}|${sites}`;
+    const key = `${style}|${decor}|${desk}|${layout}|${px}|${season}|${world}|${view.salt}|${width}x${viewHeight}|${names.join('|')}|${sites}`;
     if (key === officeKey) return;
     officeKey = key;
-    office = (DECORS[decor] ?? DECORS[DEFAULT_SETTINGS.decor]).build(width, viewHeight, names, { layout, px, season, salt: view.salt, world, desk, sessions, demo: !!demo });
+    office = (DECORS[decor] ?? DECORS[DEFAULT_SETTINGS.decor]).build(width, viewHeight, names, { layout, px, season, salt: view.salt, world, desk, sessions, demo: !!demo, style });
     height = office.height;
     ctx = fitCanvas(canvas, width, height);
     for (const critter of critters.values()) {
@@ -1969,6 +1970,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     const dt = Math.min(now - last, 100);
     last = now;
     const current = demo ? demo.snapshot(Math.max(0, now - demoStart) / 1000) : snapshot;
+    // The demo has settings of its own: each scene draws in its style.
+    setStyle(settings.style);
     ensureOffice(current.sessions);
     office.sync?.(current.sessions, now);
     const agents = agentsOf(current);
