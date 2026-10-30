@@ -595,7 +595,7 @@ class Summon {
     }
     const t = now - this.t0;
     const T = this.times;
-    if (t >= (T.risen ?? T.land) && this.sub.anim === 'emerge') this.sub.play('breathe', Infinity, true);
+    if (t >= (T.risen ?? T.land) && this.sub.anim !== 'breathe') this.sub.play('breathe', Infinity, true);
     if (t >= T.end) this.end();
   }
 
@@ -669,27 +669,28 @@ class Summon {
   }
 }
 
-// Portal gun: a shot opens a portal on the floor, blue to come in, orange to go.
+// Portal gun: a shot opens a portal standing on the floor, blue to come in,
+// orange to go.
 const PORTAL_BLUE = { glow: '#a8e4ff', rim: PALETTES.main.e, deep: '#0c3d6e', spark: '#7fd0ff', rgb: '39 167 255' };
 const PORTAL_ORANGE = { glow: '#ffd9a0', rim: PALETTES.main.f, deep: '#9a4a0c', spark: '#ffc067', rgb: '255 154 31' };
-const GUN_PORTAL_RX = 9; // sprite pixels, half-width of the portal
-const GUN_PORTAL_RY = 3.5;
-const FLING = 6; // sprite pixels a subagent flies above the floor out of its portal
-const LANDING = 14; // sprite pixels from the portal to where it lands
+// A portal seen from the side: half-width and half-height, in sprite pixels.
+const STANDING_RX = 4;
+const STANDING_RY = 9;
+const LANDING = 14; // sprite pixels from a portal to where the subagent stops
 // The tip of the gun in the « portal-blue » and « portal-orange » frames.
 const GUN_MUZZLE = { x: 30, y: 15 };
-const GUN_IN = { fire: 375, hit: 600, open: 800, out: 850, top: 1100, land: 1500, shut: 1800, end: 2000 };
+const GUN_IN = { fire: 375, hit: 600, open: 800, out: 850, land: 1500, shut: 1800, end: 2000 };
 
 function muzzle(c) {
   return { x: c.x + c.dir * (GUN_MUZZLE.x + 0.5 - CENTER) * c.scale, y: c.y + (GUN_MUZZLE.y + 0.5 - FEET) * c.scale };
 }
 
-// An oval on the floor: a pale halo, a bright rim and a dark middle where
-// sparks turn. `open` from 0 to 1.
-function paintGunPortal(ctx, x, y, s, open, colors, t) {
+// An oval of half-sizes (w, h): a pale halo, a bright rim and a dark middle
+// where sparks turn. `open` from 0 to 1.
+function paintGunPortal(ctx, x, y, s, w, h, open, colors, t) {
   if (open <= 0) return;
-  const rx = GUN_PORTAL_RX * open;
-  const ry = GUN_PORTAL_RY * open;
+  const rx = w * open;
+  const ry = h * open;
   const d = (dx, dy, a, b) => (dx / a) ** 2 + (dy / b) ** 2;
   for (let dy = -Math.ceil(ry) - 1; dy <= Math.ceil(ry) + 1; dy++) {
     for (let dx = -Math.ceil(rx) - 1; dx <= Math.ceil(rx) + 1; dx++) {
@@ -722,14 +723,20 @@ function paintShot(ctx, from, to, s, p, colors) {
   paintGlow(ctx, from.x + (to.x - from.x) * p, from.y + (to.y - from.y) * p, 6 * s, colors.rgb, 0.6, 1);
 }
 
-// The main agent shoots a blue portal on the floor; the subagent flies out of it
-// and lands a little further.
+// The main agent shoots a blue portal standing on the floor; the subagent
+// walks out of it, away from the main agent.
 class GunIn extends Summon {
   constructor(shooter, sub, spot) {
     super(shooter, sub, spot);
     this.side = Math.sign(this.x - shooter.x) || 1;
     sub.x = this.x + this.side * LANDING * sub.scale;
-    sub.play('emerge', Infinity, true);
+    sub.dir = this.side;
+    sub.play('walk', Infinity, true);
+  }
+
+  // Middle of the portal, its bottom on the floor.
+  get middle() {
+    return { x: this.x, y: this.y - STANDING_RY * this.sub.scale };
   }
 
   get times() {
@@ -752,41 +759,38 @@ class GunIn extends Summon {
     return Math.min(ease(progress(t, GUN_IN.hit, GUN_IN.open)), 1 - progress(t, GUN_IN.land, GUN_IN.shut));
   }
 
-  // paint(sunk) draws the subagent where it lands, `sunk` pixels lower.
+  // paint() draws the subagent where it stops; it comes out of the portal's
+  // plane, the part still behind it unseen.
   drawBody(ctx, now, paint) {
     if (this.t0 === null) return;
     const t = now - this.t0;
     if (t < GUN_IN.out) return;
-    const { sub } = this;
+    const { sub, side } = this;
     const s = sub.scale;
+    const start = this.x - side * (HALF_BODY + 2) * s;
+    const at = start + (sub.x - start) * ease(progress(t, GUN_IN.out, GUN_IN.land));
     ctx.save();
-    if (t < GUN_IN.top) {
-      // Shot straight up out of the portal, its lower part still inside.
-      ctx.beginPath();
-      ctx.rect(this.x - FRAME_W * s, this.y - 2 * FRAME_H * s, 2 * FRAME_W * s, 2 * FRAME_H * s + Math.floor(GUN_PORTAL_RY - 1) * s);
-      ctx.clip();
-      ctx.translate(this.x - sub.x, this.y - sub.y);
-      paint(Math.round(BURIED - ease(progress(t, GUN_IN.out, GUN_IN.top)) * (BURIED + FLING)) * s);
-    } else if (t < GUN_IN.land) {
-      // Then over to its landing place.
-      const p = progress(t, GUN_IN.top, GUN_IN.land);
-      const height = FLING * (1 - p) + 5 * Math.sin(Math.PI * p);
-      ctx.translate(Math.round((this.x - sub.x) * (1 - p)), Math.round((this.y - sub.y) * (1 - p) - height * s));
-      paint(0);
-    } else {
-      paint(0);
-    }
+    ctx.beginPath();
+    ctx.rect(side > 0 ? this.x : this.x - 4 * FRAME_W * s, sub.y - 2 * FRAME_H * s, 4 * FRAME_W * s, 3 * FRAME_H * s);
+    ctx.clip();
+    ctx.translate(Math.round(at - sub.x), Math.round(this.y - sub.y));
+    paint(0);
     ctx.restore();
   }
 
-  drawFloor(ctx, now) {
-    if (this.t0 === null || this.over) return;
-    const t = now - this.t0;
-    paintGunPortal(ctx, this.x, this.y, this.sub.scale, this.opening(t), PORTAL_BLUE, t);
-  }
+  drawFloor() {}
 
+  // The portal stands just behind the subagent stepping out of it.
   sceneItems() {
-    return [];
+    return [{
+      y: this.y - 0.5,
+      draw: (ctx, now) => {
+        if (this.t0 === null || this.over) return;
+        const t = now - this.t0;
+        const { x, y } = this.middle;
+        paintGunPortal(ctx, x, y, this.sub.scale, STANDING_RX, STANDING_RY, this.opening(t), PORTAL_BLUE, t);
+      },
+    }];
   }
 
   drawOver(ctx, now) {
@@ -795,9 +799,10 @@ class GunIn extends Summon {
     const s = this.sub.scale;
     if (t >= GUN_IN.fire && t < GUN_IN.hit) {
       this.from ??= muzzle(this.summoner);
-      paintShot(ctx, this.from, { x: this.x, y: this.y }, s, progress(t, GUN_IN.fire, GUN_IN.hit), PORTAL_BLUE);
+      paintShot(ctx, this.from, this.middle, s, progress(t, GUN_IN.fire, GUN_IN.hit), PORTAL_BLUE);
     }
-    paintGlow(ctx, this.x, this.y, GUN_PORTAL_RX * s * 1.8, PORTAL_BLUE.rgb, 0.35 * this.opening(t), SLANT);
+    const { x, y } = this.middle;
+    paintGlow(ctx, x, y, STANDING_RY * s * 1.6, PORTAL_BLUE.rgb, 0.35 * this.opening(t), 1.4);
   }
 }
 
@@ -995,8 +1000,8 @@ class Departure {
   }
 
   update(now) {
-    // The shot is fired: it jumps.
-    if (this.kind === 'portal' && now - this.t0 >= this.times.jump && this.sub.anim !== 'emerge') this.sub.play('emerge', Infinity, true);
+    // The portal is open: it hops in.
+    if (this.kind === 'portal' && now - this.t0 >= this.times.jump && this.sub.anim !== 'walk') this.sub.play('walk', Infinity, true);
   }
 
   done(now) {
@@ -1041,18 +1046,18 @@ class Departure {
         paint(0);
       }
     } else if (this.kind === 'portal') {
-      // A jump that lands in the portal and goes on down through it.
+      // Hops through the standing portal, the part past its plane unseen.
       const p = progress(t, T.jump, T.sunk);
       if (p < 1) {
-        const lip = Math.floor(GUN_PORTAL_RY - 1) * s;
+        const side = this.side;
         ctx.beginPath();
-        ctx.rect(x - 2 * FRAME_W * s, y - 2 * FRAME_H * s, 4 * FRAME_W * s, 2 * FRAME_H * s + lip);
+        ctx.rect(side > 0 ? this.gate - 4 * FRAME_W * s : this.gate, y - 2 * FRAME_H * s, 4 * FRAME_W * s, 3 * FRAME_H * s);
         ctx.clip();
-        const air = Math.min(p / 0.7, 1);
-        const height = 12 * Math.sin(Math.PI * air);
-        const sunk = p > 0.7 ? ((p - 0.7) / 0.3) * (BURIED + GUN_PORTAL_RY) : 0;
-        ctx.translate(Math.round((this.gate - this.sub.x) * ease(air)), 0);
-        paint(Math.round(sunk - height) * s);
+        const end = this.gate + side * (HALF_BODY + 2) * s;
+        const at = x + (end - x) * p * p;
+        const hop = 4 * Math.sin(Math.PI * Math.min(p / 0.8, 1));
+        ctx.translate(Math.round(at - this.sub.x), -Math.round(hop) * s);
+        paint(0);
       }
     } else {
       // Pulled into the portal, spinning, stretched and shrinking.
@@ -1080,7 +1085,11 @@ class Departure {
   drawFloor(ctx, now) {
     const t = now - this.t0;
     if (this.kind === 'hell') paintHole(ctx, this.x, this.y, this.s, this.gap(t));
-    if (this.kind === 'portal') paintGunPortal(ctx, this.gate, this.y, this.s, this.gateOpening(t), PORTAL_ORANGE, t);
+  }
+
+  // Middle of the standing orange portal.
+  get gateMiddle() {
+    return { x: this.gate, y: this.y - STANDING_RY * this.s };
   }
 
   gateOpening(t) {
@@ -1089,7 +1098,17 @@ class Departure {
   }
 
   sceneItems() {
-    if (this.kind === 'hell' || this.kind === 'portal') return [];
+    if (this.kind === 'hell') return [];
+    if (this.kind === 'portal') {
+      return [{
+        y: this.y - 0.5,
+        draw: (ctx, now) => {
+          const t = now - this.t0;
+          const { x, y } = this.gateMiddle;
+          paintGunPortal(ctx, x, y, this.s, STANDING_RX, STANDING_RY, this.gateOpening(t), PORTAL_ORANGE, t);
+        },
+      }];
+    }
     if (this.kind === 'burn') return [{ y: this.y + 0.5, draw: (ctx, now) => this.drawPyre(ctx, now) }];
     // The portal hangs behind the subagent.
     return [{ y: this.y - 0.5, draw: (ctx, now) => this.drawVortex(ctx, now) }];
@@ -1176,8 +1195,9 @@ class Departure {
     if (this.kind === 'hell') return paintGlow(ctx, this.x, this.y, HOLE_RX * s * 1.4, '255 40 20', 0.2 * this.gap(t) * flicker, SLANT);
     if (this.kind === 'portal') {
       this.from ??= muzzle(this.sub);
-      if (t >= T.fire) paintShot(ctx, this.from, { x: this.gate, y: this.y }, s, progress(t, T.fire, T.hit), PORTAL_ORANGE);
-      return paintGlow(ctx, this.gate, this.y, GUN_PORTAL_RX * s * 1.8, PORTAL_ORANGE.rgb, 0.35 * this.gateOpening(t), SLANT);
+      const { x, y } = this.gateMiddle;
+      if (t >= T.fire) paintShot(ctx, this.from, { x, y }, s, progress(t, T.fire, T.hit), PORTAL_ORANGE);
+      return paintGlow(ctx, x, y, STANDING_RY * s * 1.6, PORTAL_ORANGE.rgb, 0.35 * this.gateOpening(t), 1.4);
     }
     if (this.kind === 'burn') {
       return paintGlow(ctx, this.x, this.y - 8 * s, 20 * s, '255 150 50', 0.45 * this.fire(t) * flicker, 1);
