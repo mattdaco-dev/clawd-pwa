@@ -12,9 +12,8 @@ import { STYLES } from './style.js';
 export const LAYOUTS = { rooms: 'Rooms', shared: 'Shared open space' };
 export const PIXEL_SIZES = [1, 2, 3, 4, 5, 6];
 export const OUTSIDES = { random: 'Random', none: 'None', ...WORLDS };
-export const RENDERS = { classic: 'Classic', hd2d: 'HD-2D' };
 export { STYLES };
-export const DEFAULT_SETTINGS = { decor: 'open-space', layout: 'rooms', px: 4, notify: 'off', outside: 'random', desk: 'off', render: 'classic', style: 'nes' };
+export const DEFAULT_SETTINGS = { decor: 'open-space', layout: 'rooms', px: 4, notify: 'off', outside: 'random', desk: 'off', style: 'nes' };
 
 // Each decor is drawn twice over: in the NES style (nes/) and in the GBA one.
 // Any change to one goes to the other too.

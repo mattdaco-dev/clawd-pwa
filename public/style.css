@@ -170,22 +170,6 @@ body {
   display: block;
 }
 
-/* HD-2D: the WebGL pass sits under the 2D canvas, which then only keeps the names. */
-.stage canvas.fx {
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-}
-
-.stage canvas.fx[hidden] {
-  display: none;
-}
-
-.stage canvas.scene-2d {
-  position: relative;
-}
-
 .live-bar {
   display: flex;
   align-items: center;

@@ -1,4 +1,4 @@
-import { DECORS, DEFAULT_SETTINGS, LAYOUTS, OUTSIDES, PIXEL_SIZES, RENDERS, STYLES } from './decor.js';
+import { DECORS, DEFAULT_SETTINGS, LAYOUTS, OUTSIDES, PIXEL_SIZES, STYLES } from './decor.js';
 import { createDemoBar, createDemoModel } from './demo.js';
 import { createGallery } from './gallery.js';
 import { createLive } from './live.js';
@@ -14,7 +14,6 @@ if (!(settings.layout in LAYOUTS)) settings.layout = DEFAULT_SETTINGS.layout;
 if (!(settings.outside in OUTSIDES)) settings.outside = DEFAULT_SETTINGS.outside;
 if (!['on', 'off'].includes(settings.desk)) settings.desk = DEFAULT_SETTINGS.desk;
 if (!PIXEL_SIZES.includes(settings.px)) settings.px = DEFAULT_SETTINGS.px;
-if (!(settings.render in RENDERS)) settings.render = DEFAULT_SETTINGS.render;
 if (!(settings.style in STYLES)) settings.style = DEFAULT_SETTINGS.style;
 const canNotify = 'Notification' in window && 'serviceWorker' in navigator;
 if (!canNotify || Notification.permission !== 'granted') settings.notify = 'off';
