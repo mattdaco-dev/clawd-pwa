@@ -173,7 +173,7 @@ class Critter {
     if (this.finished(now)) this.leave();
   }
 
-  leave() {
+  leave(way = this.kind === 'sub' ? chooseWay(urlExit, EXITS) : 'puff') {
     if (this.leaving) return;
     this.entrance?.end();
     this.delivering = null;
@@ -182,7 +182,6 @@ class Critter {
     this.release();
     this.target = null;
     // A subagent leaves one way or another, drawn at random; a main agent vanishes in a puff.
-    const way = this.kind === 'sub' ? chooseWay(urlExit, ['puff', ...Object.keys(EXIT_TIMES)]) : 'puff';
     if (way === 'puff') this.play('leave', 1, true);
     else this.departure = new Departure(this, performance.now(), way);
   }
@@ -407,6 +406,7 @@ const EXIT_TIMES = {
 // Subagents arrive and leave one of these ways, drawn at random; `?arrive=summon`
 // or `?exit=burn` (any of them, `puff` for the classic one) always plays the same, to try it.
 const ARRIVALS = ['puff', 'summon', 'egg', 'portal'];
+const EXITS = ['puff', ...Object.keys(EXIT_TIMES)];
 const urlArrive = new URLSearchParams(location.search).get('arrive');
 const urlExit = new URLSearchParams(location.search).get('exit');
 const chooseWay = (forced, ways) => (ways.includes(forced) ? forced : pick(ways));
@@ -1743,6 +1743,68 @@ function agentsOf(snapshot) {
 
 // One scene: fed by the server snapshots, or by a demo model (see demo.js) when
 // `demo` is set.
+// The ways subagents come and go, for the gallery.
+export const WAYS_IN = {
+  puff: 'Appears in a puff of smoke',
+  summon: 'Summoned through a pentacle by its main agent, eyes red, among flames',
+  egg: 'Hatches from an egg that drops onto the floor',
+  portal: 'Walks out of a blue portal its main agent shoots',
+};
+export const WAYS_OUT = {
+  puff: 'Vanishes in a puff of smoke',
+  hell: 'Falls into a bottomless hole that opens in the floor',
+  burn: 'Burns down to a pile of ashes',
+  vortex: 'Is sucked into a whirling portal',
+  portal: 'Shoots an orange portal and hops in',
+};
+
+// One way in or out, played over and over on a small stage: a main agent on
+// the left, its subagent arriving or leaving to its right.
+export function ritualPreview(way, leaving, px, width, floor) {
+  const zone = { x0: 0, x1: width, y0: floor, y1: floor };
+  const subScale = scaleFor('sub', px);
+  let main, sub, ritual, start, doneAt;
+
+  function reset(now) {
+    main = new Critter('main', px, Math.round(width * 0.2), floor);
+    main.play('breathe', Infinity);
+    main.zone = zone;
+    sub = new Critter('sub', subScale, Math.round(width * 0.5), floor);
+    sub.parent = main;
+    sub.zone = zone;
+    ritual = null;
+    start = now;
+    doneAt = null;
+    if (leaving) return sub.play('breathe', Infinity);
+    if (way === 'summon' || way === 'portal') {
+      const spot = portalSpot(main, zone, []);
+      ritual = way === 'portal' ? new GunIn(main, sub, spot) : new Summon(main, sub, spot);
+    } else if (way === 'egg') {
+      ritual = new Hatch(sub, now);
+    }
+  }
+
+  return function draw(ctx, now) {
+    if (!main || (doneAt && now - doneAt > 900)) reset(now);
+    if (leaving && !sub.leaving && now - start > 600) sub.leave(way);
+    ritual?.update(now);
+    if (leaving) sub.departure?.update(now);
+    const finished = leaving
+      ? (sub.departure ? sub.departure.done(now) : sub.leaving && sub.finished(now))
+      : ritual ? ritual.over : sub.finished(now);
+    if (finished && !doneAt) doneAt = now;
+    const shown = leaving && finished ? [main] : [main, sub];
+    const active = [ritual, sub.departure].filter((r) => r && !(r.over || (r === sub.departure && finished)));
+    for (const r of active) r.drawFloor(ctx, now);
+    const items = [
+      ...shown.map((c) => ({ y: c.y, draw: () => c.draw(ctx, now) })),
+      ...active.flatMap((r) => r.sceneItems()).map((item) => ({ y: item.y, draw: () => item.draw(ctx, now) })),
+    ].sort((a, b) => a.y - b.y);
+    for (const item of items) item.draw();
+    for (const r of active) r.drawOver(ctx, now);
+  };
+}
+
 export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = {}) {
   root.innerHTML = `
     <div class="stage"><canvas></canvas><div class="agent-card" role="dialog" hidden></div></div>
