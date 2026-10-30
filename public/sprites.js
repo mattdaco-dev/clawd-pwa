@@ -949,6 +949,34 @@ export const ANIMS = {
       clawd(f, { eyes: 'wide', left: i % 2 ? 'high' : 'mid', right: i % 2 ? 'mid' : 'high' });
     }),
   },
+  // A subagent sinking back into its pentacle waves goodbye.
+  farewell: {
+    label: 'Waves goodbye',
+    fps: 4,
+    loop: true,
+    frames: frames(4, (f, i) => {
+      clawd(f, { eyes: 'happy', right: i % 2 ? 'high' : 'mid' });
+    }),
+  },
+  // Burning or sucked into a portal: arms flailing, eyes wide.
+  panic: {
+    label: 'Panics',
+    fps: 8,
+    loop: true,
+    frames: frames(4, (f, i) => {
+      clawd(f, { dy: i % 2 ? -1 : 0, eyes: 'wide', left: i % 2 ? 'high' : 'out', right: i % 2 ? 'out' : 'high', legs: i % 2 ? 'tapL' : 'tapR' });
+    }),
+  },
+  // The main agent sends its subagent back, a hand raised.
+  dismiss: {
+    label: 'Dismisses a subagent',
+    fps: 4,
+    loop: false,
+    frames: frames(6, (f, i) => {
+      const raised = i >= 1 && i <= 4;
+      clawd(f, { eyes: raised ? 'closed' : 'open', right: raised ? 'high' : 'mid' });
+    }),
+  },
   celebrate: {
     label: 'Celebrates',
     fps: 8,
@@ -1071,7 +1099,10 @@ export const GROUPS = [
       ['tests-green', 'Bash: successful test command (npm test, vitest, pytest…)'],
       ['tests-red', 'Bash: failing test command'],
       ['stretch', 'At the desk after 10 min of work in a row, now and then'],
-      ['leave', 'SubagentStop, SessionEnd'],
+      ['leave', 'SessionEnd'],
+      ['farewell', 'SubagentStop: sinks back into a pentacle (one of three ways out)'],
+      ['panic', 'SubagentStop: burns to ashes, or is sucked into a portal'],
+      ['dismiss', 'SubagentStop: the main agent sends its subagent off'],
     ],
   },
 ];
