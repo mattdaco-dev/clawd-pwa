@@ -98,6 +98,23 @@ function clawd(f, { dx = 0, dy = 0, eyes = 'open', left = 'out', right = 'out', 
   return p;
 }
 
+// Aims, fires with a kick and a flash at the muzzle, then holds still.
+// The muzzle ends at frame column 29, row 15 (GUN_MUZZLE in live.js).
+const GUN = ['..WWW.', 'KWWWWT', 'KWGGWT', '..K...'];
+function portalGun(tip) {
+  return {
+    label: tip === 'e' ? 'Shoots a blue portal' : 'Shoots an orange portal',
+    fps: 8,
+    loop: false,
+    frames: frames(6, (f, i) => {
+      const kick = i === 3 ? -1 : 0;
+      const p = clawd(f, { eyes: 'right', right: 'mid' });
+      stamp(p, 18 + kick, 1, GUN.map((row) => row.replaceAll('T', tip)));
+      if (i === 3) stamp(p, 24 + kick, 1, ['W.', 'WW', tip + '.']);
+    }),
+  };
+}
+
 // ----------------------------------------------------------------- side view
 
 const SIDE = {
@@ -949,6 +966,10 @@ export const ANIMS = {
       clawd(f, { eyes: 'wide', left: i % 2 ? 'high' : 'mid', right: i % 2 ? 'mid' : 'high' });
     }),
   },
+  // Portal gun, held out to the right: shoots a blue portal to bring a subagent
+  // in, an orange one to leave.
+  'portal-blue': portalGun('e'),
+  'portal-orange': portalGun('f'),
   // A subagent sinking into a bottomless hole waves goodbye.
   farewell: {
     label: 'Waves goodbye',
@@ -1101,6 +1122,8 @@ export const GROUPS = [
       ['stretch', 'At the desk after 10 min of work in a row, now and then'],
       ['leave', 'SessionEnd; SubagentStop, one of four ways out drawn at random'],
       ['farewell', 'SubagentStop: sinks into a bottomless hole'],
+      ['portal-blue', 'SubagentStart: the main agent shoots a blue portal on the floor, the subagent flies out of it'],
+      ['portal-orange', 'SubagentStop: the subagent shoots an orange portal and jumps in'],
       ['panic', 'SubagentStop: burns to ashes, or is sucked into a portal'],
       ['dismiss', 'SubagentStop: the main agent sends its subagent off'],
     ],
