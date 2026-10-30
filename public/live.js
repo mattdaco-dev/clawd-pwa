@@ -181,9 +181,10 @@ class Critter {
     this.duo?.quit(this);
     this.release();
     this.target = null;
-    // A subagent goes back where it came from; a main agent vanishes in a puff.
-    if (this.kind === 'sub') this.departure = new Departure(this, performance.now());
-    else this.play('leave', 1, true);
+    // A subagent leaves one way or another, drawn at random; a main agent vanishes in a puff.
+    const way = this.kind === 'sub' ? chooseWay(urlExit, ['puff', ...Object.keys(EXIT_TIMES)]) : 'puff';
+    if (way === 'puff') this.play('leave', 1, true);
+    else this.departure = new Departure(this, performance.now(), way);
   }
 
   update(now, dt, agent, zone) {
@@ -399,9 +400,12 @@ const EXIT_TIMES = {
   burn: { ignite: 200, flare: 900, burnt: 1600, out: 2100, end: 3200 },
   vortex: { open: 500, pull: 600, gone: 1500, shut: 1700, end: 2000 },
 };
-const EXITS = Object.keys(EXIT_TIMES);
-// `?exit=burn` (or hell, vortex) always plays the same one, to try it.
+// Subagents arrive and leave one of these ways, drawn at random; `?arrive=summon`
+// or `?exit=burn` (any of them, `puff` for the classic one) always plays the same, to try it.
+const ARRIVALS = ['puff', 'summon'];
+const urlArrive = new URLSearchParams(location.search).get('arrive');
 const urlExit = new URLSearchParams(location.search).get('exit');
+const chooseWay = (forced, ways) => (ways.includes(forced) ? forced : pick(ways));
 const PENTACLE_R = 13; // sprite pixels, half the width of the circle
 const SLANT = 0.42; // the circle lies on the floor, seen from above at a slant
 const PORTAL_GAP = 24; // sprite pixels from the summoner to the middle of the portal
@@ -652,12 +656,12 @@ class Summon {
   }
 }
 
-// A subagent on its way out, one of the three ways drawn at random. Its main
+// A subagent leaving in a ritual rather than a puff. Its main
 // agent, if free and around, raises a hand to dismiss it.
 class Departure {
-  constructor(sub, now) {
+  constructor(sub, now, kind) {
     this.sub = sub;
-    this.kind = EXITS.includes(urlExit) ? urlExit : pick(EXITS);
+    this.kind = kind;
     this.t0 = now;
     this.x = Math.round(sub.x);
     this.y = Math.round(sub.y);
@@ -1521,8 +1525,9 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
           ? new Critter(agent.kind, scale, parent.x + (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 12) * scale, parent.y + (Math.random() - 0.5) * 24 * scale)
           : new Critter(agent.kind, scale, zone.x0 + Math.random() * (zone.x1 - zone.x0), (zone.y0 + zone.y1) / 2);
         critters.set(agent.key, critter);
-        // Its main agent at hand calls it up through a portal.
-        const spot = parent && !parent.leaving && parent.zone === zone && portalSpot(parent, zone, summons);
+        // Its main agent at hand may call it up through a portal.
+        const summoned = parent && chooseWay(urlArrive, ARRIVALS) === 'summon';
+        const spot = summoned && !parent.leaving && parent.zone === zone && portalSpot(parent, zone, summons);
         if (spot) summons.push(new Summon(parent, critter, spot));
       }
       critter.label = agent.label;
