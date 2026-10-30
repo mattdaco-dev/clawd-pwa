@@ -1088,8 +1088,8 @@ export const GROUPS = [
     label: 'Transitions',
     hint: 'Played once, when the state changes.',
     items: [
-      ['arrive', 'SessionStart; SubagentStart, one of two ways in drawn at random'],
-      ['summon', 'SubagentStart: the main agent draws a pentacle on the floor (one of two ways in)'],
+      ['arrive', 'SessionStart; SubagentStart, one of three ways in drawn at random (with the pentacle and the egg)'],
+      ['summon', 'SubagentStart: the main agent draws a pentacle on the floor (one of three ways in)'],
       ['emerge', 'SubagentStart: the subagent rises from the portal, eyes red'],
       ['celebrate', 'Stop after some work'],
       ['high-five', 'Stop after some work, with an idle Clawd nearby'],

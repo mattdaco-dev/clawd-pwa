@@ -175,7 +175,7 @@ class Critter {
 
   leave() {
     if (this.leaving) return;
-    this.summon?.end();
+    this.entrance?.end();
     this.delivering = null;
     this.leaving = true;
     this.duo?.quit(this);
@@ -200,7 +200,7 @@ class Critter {
       return;
     }
     // A ritual under way: the summoner keeps its arms up, the subagent rises.
-    if (this.summon || this.summoning) return;
+    if (this.entrance || this.summoning) return;
     if (this.delivering) return this.deliver(now, dt);
     if (this.locked && !this.finished(now)) return;
     this.locked = false;
@@ -361,7 +361,7 @@ class Critter {
 
   draw(ctx, now) {
     // Still under the floor of the portal, or partly out of it.
-    const rise = this.summon ? this.summon.rise(now) : 1;
+    const rise = this.entrance ? this.entrance.rise(now) : 1;
     if (!rise) return;
     const anim = ANIMS[this.anim];
     const frame = anim.frames[frameIndex(anim, now - this.t0)];
@@ -375,7 +375,7 @@ class Critter {
       ctx.fill();
     }
     const left = Math.round(this.x - CENTER * this.scale);
-    const palette = exit?.palette(now) ?? (this.summon?.redEyes(now) ? RED_EYES : PALETTES[this.kind]);
+    const palette = exit?.palette(now) ?? (this.entrance?.redEyes(now) ? RED_EYES : PALETTES[this.kind]);
     const paint = (sunk) => drawDressed(ctx, frame, left, y - FEET * this.scale + sunk, this.scale, palette, this.dir < 0, this.costume);
     if (exit) return exit.drawBody(ctx, now, paint);
     if (rise < 1) {
@@ -402,7 +402,7 @@ const EXIT_TIMES = {
 };
 // Subagents arrive and leave one of these ways, drawn at random; `?arrive=summon`
 // or `?exit=burn` (any of them, `puff` for the classic one) always plays the same, to try it.
-const ARRIVALS = ['puff', 'summon'];
+const ARRIVALS = ['puff', 'summon', 'egg'];
 const urlArrive = new URLSearchParams(location.search).get('arrive');
 const urlExit = new URLSearchParams(location.search).get('exit');
 const chooseWay = (forced, ways) => (ways.includes(forced) ? forced : pick(ways));
@@ -541,10 +541,10 @@ function paintGlow(ctx, x, y, r, rgb, alpha, squash) {
 
 // Where the portal opens beside the summoner: the side it faces, the other one,
 // then in front of it, unless another portal of its own is already there.
-function portalSpot(summoner, zone, summons) {
+function portalSpot(summoner, zone, entrances) {
   const s = summoner.scale;
   const half = HALF_BODY * s;
-  const taken = summons.filter((m) => m.summoner === summoner);
+  const taken = entrances.filter((m) => m.summoner === summoner);
   const spots = [
     { x: summoner.x + summoner.dir * PORTAL_GAP * s, y: summoner.y },
     { x: summoner.x - summoner.dir * PORTAL_GAP * s, y: summoner.y },
@@ -569,7 +569,7 @@ class Summon {
     this.t0 = null; // once the summoner is ready
     sub.x = this.x;
     sub.y = this.y;
-    sub.summon = this;
+    sub.entrance = this;
     sub.play('emerge', Infinity, true);
   }
 
@@ -598,7 +598,7 @@ class Summon {
     if (this.over) return;
     this.over = true;
     const { summoner, sub } = this;
-    sub.summon = null;
+    sub.entrance = null;
     sub.locked = false;
     if (sub.anim === 'emerge') sub.play('arrive', 1, true);
     if (this.t0 === null) return;
@@ -653,6 +653,170 @@ class Summon {
     const t = now - this.t0;
     const glow = Math.min(progress(t, 0, RITUAL.star), this.fade(t)) * (0.85 + 0.15 * Math.sin(t / 60));
     paintGlow(ctx, this.x, this.y, PENTACLE_R * this.sub.scale * 1.6, '255 60 30', 0.35 * glow, SLANT * 1.5);
+  }
+}
+
+// A subagent hatches like a virtual pet: an egg drops onto the floor with a
+// little bounce, rocks while it cracks, then bursts; its top flies off and the
+// subagent jumps out. Times in ms.
+const HATCH = { land: 300, bounce: 480, crack: [900, 1400, 1800], burst: 2000, end: 3300 };
+const EGG_DROP = 8; // sprite pixels it falls from
+// When it rocks: start, end, ms per sway.
+const ROCKS = [[600, 850, 80], [1100, 1350, 80], [1550, 1950, 50]];
+// 12x15, lit from the top left: o outline, h highlight, w shell, s shade, p spot.
+const EGG = [
+  '....oooo....',
+  '...owwwwo...',
+  '..owhwwwwo..',
+  '..ohwwwwwo..',
+  '.owhwwppwso.',
+  '.owwwwppwso.',
+  'owwwwwwwwwso',
+  'owppwwwwwwso',
+  'owppwwwwwsso',
+  'owwwwwwpwsso',
+  'owwwwwwppsso',
+  '.owwwwwwwso.',
+  '.owwwwwwsso.',
+  '..osssssso..',
+  '...oooooo...',
+];
+const EGG_INK = { o: '#4a3a2a', h: '#ffffff', w: '#fbf6e8', s: '#ddd2b8', p: '#e8906c' };
+// The zigzag crack: its row in each column, and the order it spreads in, from the middle out.
+const CRACK = [7, 7, 8, 7, 8, 7, 8, 7, 8, 7, 8, 8];
+const CRACK_ORDER = [5, 6, 4, 7, 3, 8, 2, 9, 1, 10];
+const CRACK_STEPS = [3, 6, 10];
+
+// The whole egg, or the piece above or below the crack, with `cracks` of it shown.
+function paintEgg(ctx, left, top, s, part, cracks) {
+  const shown = new Set(CRACK_ORDER.slice(0, cracks));
+  EGG.forEach((row, y) => [...row].forEach((c, x) => {
+    if (c === '.') return;
+    const below = y >= CRACK[x];
+    if ((part === 'top' && below) || (part === 'bottom' && !below)) return;
+    const cracked = y === CRACK[x] && (shown.has(x) || part !== 'all');
+    ctx.fillStyle = cracked ? EGG_INK.o : EGG_INK[c];
+    ctx.fillRect(left + x * s, top + y * s, s, s);
+  }));
+}
+
+class Hatch {
+  constructor(sub, now) {
+    this.sub = sub;
+    this.t0 = now;
+    this.side = Math.random() < 0.5 ? -1 : 1; // where the top of the shell flies
+    sub.entrance = this;
+    sub.play('breathe', Infinity, true);
+  }
+
+  // Where the subagent stands, kept inside its zone meanwhile.
+  get x() {
+    return Math.round(this.sub.x);
+  }
+
+  get y() {
+    return Math.round(this.sub.y);
+  }
+
+  update(now) {
+    if (this.over) return;
+    const t = now - this.t0;
+    if (t >= HATCH.burst && !this.hatched) {
+      this.hatched = true;
+      this.sub.play('celebrate', 1, true);
+    }
+    if (t >= HATCH.end) this.end();
+  }
+
+  end() {
+    if (this.over) return;
+    this.over = true;
+    this.sub.entrance = null;
+    this.sub.locked = false;
+  }
+
+  rise(now) {
+    return now - this.t0 >= HATCH.burst ? 1 : 0;
+  }
+
+  redEyes() {
+    return false;
+  }
+
+  // Sprite pixels above the floor: falling, then a small bounce.
+  lift(t) {
+    if (t < HATCH.land) return Math.round(EGG_DROP * (1 - (t / HATCH.land) ** 2));
+    return Math.round(2 * Math.sin(Math.PI * progress(t, HATCH.land, HATCH.bounce)));
+  }
+
+  sway(t) {
+    for (const [from, to, ms] of ROCKS) if (t >= from && t < to) return Math.floor((t - from) / ms) % 2 ? 1 : -1;
+    return 0;
+  }
+
+  left(t) {
+    return this.x + (this.sway(t) - 6) * this.sub.scale;
+  }
+
+  drawFloor(ctx, now) {
+    const t = now - this.t0;
+    if (this.over || t >= HATCH.end - 400) return;
+    const s = this.sub.scale;
+    const near = 1 - this.lift(t) / (EGG_DROP + 2);
+    ctx.fillStyle = `rgb(61 57 41 / ${0.15 * near})`;
+    ctx.beginPath();
+    ctx.ellipse(this.x, this.y, 5.5 * s * (0.6 + 0.4 * near), 1.4 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  sceneItems() {
+    const s = this.sub.scale;
+    return [
+      // The egg, then the bottom of its shell in front of the subagent.
+      {
+        y: this.y + 0.5,
+        draw: (ctx, now) => {
+          const t = now - this.t0;
+          if (this.over) return;
+          const top = this.y - (EGG.length + this.lift(t)) * s;
+          if (t < HATCH.burst) {
+            const cracks = CRACK_STEPS[HATCH.crack.filter((at) => t >= at).length - 1] ?? 0;
+            return paintEgg(ctx, this.left(t), top, s, 'all', cracks);
+          }
+          ctx.save();
+          ctx.globalAlpha = 1 - progress(t, HATCH.end - 700, HATCH.end - 300);
+          paintEgg(ctx, this.left(t), top, s, 'bottom');
+          ctx.restore();
+        },
+      },
+      // The top of the shell, flying off.
+      {
+        y: this.y + 1,
+        draw: (ctx, now) => {
+          const dt = now - this.t0 - HATCH.burst;
+          if (this.over || dt < 0) return;
+          ctx.save();
+          ctx.globalAlpha = 1 - progress(dt, 300, 600);
+          const dx = Math.round(this.side * dt * 0.012);
+          const dy = Math.round(-dt * 0.03 + (dt * 0.0095) ** 2);
+          paintEgg(ctx, this.left(0) + dx * s, this.y - EGG.length * s + dy * s, s, 'top');
+          ctx.restore();
+        },
+      },
+    ];
+  }
+
+  // A burst of sparkles as it hatches.
+  drawOver(ctx, now) {
+    const dt = now - this.t0 - HATCH.burst;
+    if (this.over || dt < 0 || dt > 350) return;
+    const s = this.sub.scale;
+    const reach = 4 + Math.round(dt / 50);
+    ctx.fillStyle = PALETTES.main.Y;
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * 2 * Math.PI;
+      ctx.fillRect(this.x + Math.round(Math.cos(a) * (reach + 4)) * s, this.y - 8 * s + Math.round(Math.sin(a) * reach) * s, s, s);
+    }
   }
 }
 
@@ -1388,7 +1552,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
 
   const critters = new Map();
   let duos = [];
-  let summons = [];
+  let entrances = [];
   const lastPairing = new Map(); // zone -> time of the last pairing attempt
   let snapshot = { sessions: [] };
   let connected = false;
@@ -1525,10 +1689,11 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
           ? new Critter(agent.kind, scale, parent.x + (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 12) * scale, parent.y + (Math.random() - 0.5) * 24 * scale)
           : new Critter(agent.kind, scale, zone.x0 + Math.random() * (zone.x1 - zone.x0), (zone.y0 + zone.y1) / 2);
         critters.set(agent.key, critter);
-        // Its main agent at hand may call it up through a portal.
-        const summoned = parent && chooseWay(urlArrive, ARRIVALS) === 'summon';
-        const spot = summoned && !parent.leaving && parent.zone === zone && portalSpot(parent, zone, summons);
-        if (spot) summons.push(new Summon(parent, critter, spot));
+        // A subagent hatches, or its main agent at hand calls it up through a portal.
+        const way = agent.kind === 'sub' ? chooseWay(urlArrive, ARRIVALS) : 'puff';
+        const spot = way === 'summon' && parent && !parent.leaving && parent.zone === zone && portalSpot(parent, zone, entrances);
+        if (spot) entrances.push(new Summon(parent, critter, spot));
+        if (way === 'egg') entrances.push(new Hatch(critter, now));
       }
       critter.label = agent.label;
       critter.info = agent;
@@ -1538,8 +1703,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
       critter.update(now, dt, agent, zone);
     }
 
-    for (const summon of summons) summon.update(now);
-    summons = summons.filter((m) => !m.over);
+    for (const entrance of entrances) entrance.update(now);
+    entrances = entrances.filter((m) => !m.over);
     for (const duo of duos) duo.update(now);
     duos = duos.filter((d) => !d.over);
     highFives(now);
@@ -1548,7 +1713,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     const alive = new Set(agents.map((a) => a.key));
     for (const [key, critter] of critters) {
       // Gone already: it hands its report over once out of the portal.
-      if (alive.has(key) || critter.summon) continue;
+      if (alive.has(key) || critter.entrance) continue;
       const parent = critter.kind === 'sub' && critters.get(key.split('/')[0]);
       if (parent && alive.has(key.split('/')[0]) && parent.zone === critter.zone && !critter.leaving) {
         if (!critter.delivering) critter.handOver(parent, now);
@@ -1564,7 +1729,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
 
     ctx.drawImage(office.background, 0, 0, width, height);
     office.overlay(ctx, date, view.weather === 'auto' ? currentWeather() : view.weather);
-    const rituals = [...summons, ...[...critters.values()].flatMap((c) => (c.departure ? [c.departure] : []))];
+    const rituals = [...entrances, ...[...critters.values()].flatMap((c) => (c.departure ? [c.departure] : []))];
     for (const ritual of rituals) ritual.drawFloor(ctx, now);
 
     // Furniture and Clawds back to front, so whoever stands lower is drawn over the rest.
@@ -1596,7 +1761,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     for (const critter of critters.values()) {
-      if (critter.leaving || critter.summon) continue;
+      if (critter.leaving || critter.entrance) continue;
       const main = critter.kind === 'main';
       ctx.font = main ? '600 13px ui-monospace, monospace' : '11px ui-monospace, monospace';
       ctx.fillStyle = dark ? (main ? '#f0eee6' : '#c9c5b9') : main ? '#3d3929' : '#8f8b82';
@@ -1633,7 +1798,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     let best = null;
     let bestDist = Infinity;
     for (const c of critters.values()) {
-      if (c.leaving || c.summon) continue;
+      if (c.leaving || c.entrance) continue;
       const inside = loose
         ? Math.abs(x - c.x) <= (HALF_BODY + 2) * c.scale && y >= c.y - (HEAD + 4) * c.scale && y <= c.y + 16 + c.scale
         : Math.abs(x - c.x) <= 6.5 * c.scale && y >= c.y - HEAD * c.scale && y <= c.y;
