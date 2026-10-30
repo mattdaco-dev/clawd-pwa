@@ -45,6 +45,9 @@ const INKS = {
   b: '#a9cdee',
   l: '#b5dfa6',
   c: '#00a1de',
+  // Portal gun: the blue and the orange portal
+  e: '#27a7ff',
+  f: '#ff9a1f',
 };
 
 const rgb = (colour) => {
