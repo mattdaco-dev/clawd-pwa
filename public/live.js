@@ -390,13 +390,13 @@ class Critter {
 
 // Subagents come and go through the floor. Coming, they are summoned: their
 // main agent raises its arms, a pentacle draws itself beside it, and they rise
-// out of it, eyes red, among small flames. Going, they sink back into a
-// pentacle, burn down to ashes, or are sucked into a whirling portal.
+// out of it, eyes red, among small flames. Going, they sink into a bottomless
+// hole, burn down to ashes, or are sucked into a whirling portal.
 // Times in ms from the start of each ritual.
 const RITUAL = { circle: 700, star: 1500, risen: 2700, flames: 3100, redEyes: 3400, end: 3800 };
 const EXIT_TIMES = {
-  hell: { circle: 400, star: 800, sink: 900, sunk: 2100, flames: 2500, end: 3200 },
-  burn: { circle: 300, star: 600, flare: 1300, burnt: 2000, out: 2500, end: 3600 },
+  hell: { open: 600, sink: 700, sunk: 1900, shut: 2400, end: 2500 },
+  burn: { ignite: 200, flare: 900, burnt: 1600, out: 2100, end: 3200 },
   vortex: { open: 500, pull: 600, gone: 1500, shut: 1700, end: 2000 },
 };
 const EXITS = Object.keys(EXIT_TIMES);
@@ -415,6 +415,12 @@ const FLAMES = [
   ['..Y', '.YY', 'YoY', 'Roo', '.R.'],
   ['.Y.', '.YY', 'YoY', 'oRo', '.R.'],
 ];
+// The hole a subagent sinks into: half-width and half-height, in sprite pixels.
+const HOLE_RX = 11;
+const HOLE_RY = 4.5;
+// Cracks in the floor around the hole once it is wide open.
+const CRACKS = [[12, 0], [13, -1], [14, -1], [15, -2], [-12, 1], [-13, 1], [-14, 2], [-15, 2], [4, -5], [5, -6], [-6, 5], [-7, 6], [-7, 7]];
+const HOLE = { rim: '#2a170c', lip: '#4a2c18', wall: '#3a2214', wallDark: '#24140a', void: '#070304', ember: '#3a0806' };
 // Left column of each flame burning a subagent, from the middle of its body.
 const PYRE = [-8, -5, -2, 1, 4, 7];
 const ASHES = ['..GKG..', '.GLGKG.', 'KGGLGGK'];
@@ -467,6 +473,31 @@ function paintOpening(ctx, x, y, s, open) {
   ctx.beginPath();
   ctx.ellipse(x, y - s, 8 * s * open, 3 * s * open, 0, 0, Math.PI * 2);
   ctx.fill();
+}
+
+// A hole opening in the floor, seen from above: a dark rim, lighter where the
+// floor broke in front, the inner wall at the back, and no bottom but a faint
+// red far below. `open` from 0 to 1.
+function paintHole(ctx, x, y, s, open) {
+  if (open <= 0) return;
+  const rx = HOLE_RX * open;
+  const ry = HOLE_RY * open;
+  const inside = (dx, dy, a, b) => a > 0 && b > 0 && (dx / a) ** 2 + (dy / b) ** 2 <= 1;
+  for (let dy = -Math.ceil(ry); dy <= Math.ceil(ry); dy++) {
+    for (let dx = -Math.ceil(rx); dx <= Math.ceil(rx); dx++) {
+      if ((dx / (rx + 0.5)) ** 2 + (dy / (ry + 0.5)) ** 2 >= 1) continue;
+      let c = HOLE.void;
+      if (!inside(dx, dy, rx - 0.5, ry - 0.5)) c = dy > 0 ? HOLE.lip : HOLE.rim;
+      else if (!inside(dx, dy - 1, rx - 0.5, ry - 0.5)) c = HOLE.wall;
+      else if (!inside(dx, dy - 2, rx - 0.5, ry - 0.5)) c = HOLE.wallDark;
+      else if (inside(dx, dy - 1, rx * 0.35, ry * 0.35)) c = HOLE.ember;
+      ctx.fillStyle = c;
+      ctx.fillRect(x + dx * s, y + dy * s, s, s);
+    }
+  }
+  if (open < 0.9) return;
+  ctx.fillStyle = HOLE.rim;
+  for (const [dx, dy] of CRACKS) ctx.fillRect(x + dx * s, y + dy * s, s, s);
 }
 
 // One flame standing on (x, y), its bottom `rows` rows only.
@@ -650,8 +681,8 @@ class Departure {
 
   palette(now) {
     const t = now - this.t0;
-    if (this.kind === 'hell') return t >= this.times.star ? RED_EYES : PALETTES.sub;
-    if (this.kind === 'burn') return t >= this.times.flare - 300 ? CHARRED : t >= this.times.star ? RED_EYES : PALETTES.sub;
+    if (this.kind === 'hell') return t >= this.times.open ? RED_EYES : PALETTES.sub;
+    if (this.kind === 'burn') return t >= this.times.flare - 300 ? CHARRED : t >= this.times.ignite ? RED_EYES : PALETTES.sub;
     return PALETTES.sub;
   }
 
@@ -667,13 +698,14 @@ class Departure {
     const { s, x, y } = this;
     ctx.save();
     if (this.kind === 'hell') {
-      // Sinks back in, faster and faster.
+      // Falls in, faster and faster, hidden by the front edge of the hole.
       const p = progress(t, T.sink, T.sunk);
+      const lip = Math.floor(HOLE_RY - 1) * s;
       if (p < 1) {
         ctx.beginPath();
-        ctx.rect(x - FRAME_W * s, y - FRAME_H * s, 2 * FRAME_W * s, FRAME_H * s);
+        ctx.rect(x - FRAME_W * s, y - FRAME_H * s, 2 * FRAME_W * s, FRAME_H * s + lip);
         ctx.clip();
-        paint(Math.round(p * p * BURIED) * s);
+        paint(Math.round(p * p * (BURIED + HOLE_RY)) * s);
       }
     } else if (this.kind === 'burn') {
       // Burns away from the feet up.
@@ -701,28 +733,18 @@ class Departure {
     ctx.restore();
   }
 
-  drawFloor(ctx, now) {
-    if (this.kind === 'vortex') return;
-    const t = now - this.t0;
+  // How open the hole is, 0 to 1.
+  gap(t) {
     const T = this.times;
-    ctx.save();
-    ctx.globalAlpha = 1 - progress(t, this.kind === 'hell' ? T.flames : T.out, T.end);
-    if (this.kind === 'hell') paintOpening(ctx, this.x, this.y, this.s, Math.min(progress(t, T.circle, T.star), 1 - progress(t, T.sunk, T.flames)));
-    paintPentacle(ctx, this.x, this.y, this.s, progress(t, 0, T.circle), progress(t, T.circle, T.star));
-    ctx.restore();
+    return Math.min(ease(progress(t, 0, T.open)), 1 - progress(t, T.sunk, T.shut));
+  }
+
+  drawFloor(ctx, now) {
+    if (this.kind === 'hell') paintHole(ctx, this.x, this.y, this.s, this.gap(now - this.t0));
   }
 
   sceneItems() {
-    if (this.kind === 'hell') {
-      return [false, true].map((front) => ({
-        y: this.y + (front ? 0.5 : -0.5),
-        draw: (ctx, now) => {
-          const t = now - this.t0;
-          const rows = Math.round(FLAMES[0].length * Math.min(progress(t, this.times.star, this.times.star + 250), 1 - progress(t, this.times.sunk, this.times.flames)));
-          paintTipFlames(ctx, this.x, this.y, this.s, t, rows, front);
-        },
-      }));
-    }
+    if (this.kind === 'hell') return [];
     if (this.kind === 'burn') return [{ y: this.y + 0.5, draw: (ctx, now) => this.drawPyre(ctx, now) }];
     // The portal hangs behind the subagent.
     return [{ y: this.y - 0.5, draw: (ctx, now) => this.drawVortex(ctx, now) }];
@@ -731,7 +753,7 @@ class Departure {
   // How high the fire stands, 0 to 1.
   fire(t) {
     const T = this.times;
-    return Math.min(ease(progress(t, T.star, T.flare)), 1 - progress(t, T.burnt, T.out));
+    return Math.min(ease(progress(t, T.ignite, T.flare)), 1 - progress(t, T.burnt, T.out));
   }
 
   // Flames climbing over the subagent, then ashes and a wisp of smoke.
@@ -805,13 +827,9 @@ class Departure {
     const T = this.times;
     const { s } = this;
     const flicker = 0.85 + 0.15 * Math.sin(t / 60);
-    if (this.kind === 'hell') {
-      const glow = Math.min(progress(t, 0, T.star), 1 - progress(t, T.flames, T.end)) * flicker;
-      return paintGlow(ctx, this.x, this.y, PENTACLE_R * s * 1.6, '255 60 30', 0.35 * glow, SLANT * 1.5);
-    }
+    // A faint red rising from the depths.
+    if (this.kind === 'hell') return paintGlow(ctx, this.x, this.y, HOLE_RX * s * 1.4, '255 40 20', 0.2 * this.gap(t) * flicker, SLANT);
     if (this.kind === 'burn') {
-      const floor = Math.min(progress(t, 0, T.star), 1 - progress(t, T.out, T.end));
-      paintGlow(ctx, this.x, this.y, PENTACLE_R * s * 1.6, '255 60 30', 0.3 * floor * flicker, SLANT * 1.5);
       return paintGlow(ctx, this.x, this.y - 8 * s, 20 * s, '255 150 50', 0.45 * this.fire(t) * flicker, 1);
     }
     const { x, y } = this.portal;

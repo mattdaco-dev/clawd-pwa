@@ -949,7 +949,7 @@ export const ANIMS = {
       clawd(f, { eyes: 'wide', left: i % 2 ? 'high' : 'mid', right: i % 2 ? 'mid' : 'high' });
     }),
   },
-  // A subagent sinking back into its pentacle waves goodbye.
+  // A subagent sinking into a bottomless hole waves goodbye.
   farewell: {
     label: 'Waves goodbye',
     fps: 4,
@@ -1100,7 +1100,7 @@ export const GROUPS = [
       ['tests-red', 'Bash: failing test command'],
       ['stretch', 'At the desk after 10 min of work in a row, now and then'],
       ['leave', 'SessionEnd'],
-      ['farewell', 'SubagentStop: sinks back into a pentacle (one of three ways out)'],
+      ['farewell', 'SubagentStop: sinks into a bottomless hole (one of three ways out)'],
       ['panic', 'SubagentStop: burns to ashes, or is sucked into a portal'],
       ['dismiss', 'SubagentStop: the main agent sends its subagent off'],
     ],
