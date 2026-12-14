@@ -23,7 +23,8 @@ install from Chrome. The hook doesn't slow your prompts down and costs no tokens
   for a read or a search, spins the globe for the web, stands at the whiteboard when it thinks or
   plans. It waves a flag when it waits for a permission or an answer, jumps under a red cross when
   a tool fails, celebrates a commit and reacts to green or red tests. During a context compaction,
-  it feeds its notes to the shredder.
+  it feeds its notes to the shredder. After a `/clear`, it stays where it was while an eraser
+  wipes the code out of its thought bubble.
 - **Office life between tasks**: coffee at the counter (and a chat for two), passing a ball, sword
   fights, dancing by the radio, naps on a beanbag, a high five when a colleague finishes. A cat
   roams around, sleeps on the bookshelves and keeps company to whoever is waiting.

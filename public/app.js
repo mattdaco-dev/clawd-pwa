@@ -40,6 +40,8 @@ function setMenu(open) {
 }
 
 menuButton.addEventListener('click', () => setMenu(menu.hidden));
+// Each entry knows its rank, so they come in one after the other when the menu opens.
+[...menu.children].forEach((el, i) => el.style.setProperty('--i', i));
 menu.addEventListener('click', (e) => {
   if (e.target.closest('a')) setMenu(false);
 });

@@ -77,6 +77,9 @@ const CHAT_GAP = 12; // sprite pixels from the middle of the counter to each Cla
 const CHAT_TURNS = [5, 9]; // lines before they go back to their business
 const CHAT_MS = [1800, 3000]; // how long one of them speaks
 const HEAD = 10; // sprite pixels from the feet to the top of the head
+// Hops a Clawd makes under the pointer: height in sprite pixels, length in ms.
+const HOPS = { hover: { height: 2, ms: 260 }, click: { height: 6, ms: 420 } };
+const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const REACTION_TTL = 10_000; // a commit or a test run seen later than that is old news
 
 // What a Clawd says over a coffee, one 7x5 picture per bubble.
@@ -361,6 +364,22 @@ class Critter {
     return { x: this.x + (fx - CENTER) * this.scale, y: this.y + (y - FEET) * this.scale };
   }
 
+  // A hop when the pointer comes over it, a jump when it is clicked.
+  bounce(kind, now) {
+    this.hop = { start: now, ...HOPS[kind] };
+  }
+
+  // How high it is off the floor, in sprite pixels.
+  lift(now) {
+    if (!this.hop) return 0;
+    const p = (now - this.hop.start) / this.hop.ms;
+    if (p >= 1 || p < 0) {
+      this.hop = null;
+      return 0;
+    }
+    return Math.round(Math.sin(p * Math.PI) * this.hop.height);
+  }
+
   draw(ctx, now) {
     // Still under the floor of the portal, or partly out of it.
     const rise = this.entrance?.rise(now) ?? 1;
@@ -377,7 +396,9 @@ class Critter {
       ctx.ellipse(x, y, 7.5 * this.scale, 1.6 * this.scale, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    const left = Math.round(this.x - CENTER * this.scale);
+    // Shaking its head while a /clear wipes its memory.
+    const shake = this.shakeUntil > now && now >= (this.shakeFrom ?? 0) ? Math.round(Math.sin(now / 22) * 1.5) * this.scale : 0;
+    const left = Math.round(this.x - CENTER * this.scale) + shake;
     const palette = exit?.palette(now) ?? (this.entrance?.redEyes(now) ? RED_EYES : PALETTES[this.kind]);
     const paint = (sunk) => drawDressed(ctx, frame, left, y - FEET * this.scale + sunk, this.scale, palette, this.dir < 0, this.costume);
     if (exit) return exit.drawBody(ctx, now, paint);
@@ -388,8 +409,82 @@ class Critter {
       ctx.rect(x - FRAME_W * this.scale, y - FRAME_H * this.scale, 2 * FRAME_W * this.scale, FRAME_H * this.scale);
       ctx.clip();
     }
-    paint(Math.round((1 - rise) * BURIED) * this.scale);
+    paint((Math.round((1 - rise) * BURIED) - (rise === 1 ? this.lift(now) : 0)) * this.scale);
     if (rise < 1) ctx.restore();
+  }
+}
+
+// A /clear: a thought bubble full of code lines appears over the Clawd, an
+// eraser sweeps across it while the Clawd shakes its head, then the empty
+// bubble shrinks away. Times in ms; sizes in sprite pixels.
+const WIPE = { grow: 200, sweep: 450, erased: 1100, end: 1450 };
+const BUBBLE_W = 22;
+const BUBBLE_H = 12;
+// The code in the bubble: per line, its indent and the length of its words.
+const THOUGHTS = [[0, [5, 3, 6]], [3, [4, 7]], [3, [6, 2, 4]]];
+const INK = { outline: '#3d3929', fill: '#ffffff', code: '#a8a49a', key: '#7a8fd6', eraser: '#f4a0a8', eraserDark: '#b85c68', band: '#5c7ad6' };
+
+class MemoryWipe {
+  constructor(critter, now) {
+    this.critter = critter;
+    this.t0 = now;
+    this.over = false;
+    critter.shakeUntil = now + WIPE.erased;
+    critter.shakeFrom = now + WIPE.sweep;
+  }
+
+  update(now) {
+    const c = this.critter;
+    if (now - this.t0 > WIPE.end || c.dead || c.leaving) this.over = true;
+  }
+
+  drawOver(ctx, now) {
+    const t = now - this.t0;
+    const c = this.critter;
+    const u = c.scale;
+    // Grows in, holds, shrinks away once erased.
+    const k = t < WIPE.grow ? t / WIPE.grow : t > WIPE.erased ? Math.max(0, 1 - (t - WIPE.erased) / (WIPE.end - WIPE.erased)) : 1;
+    if (k <= 0) return;
+    const w = Math.max(4, Math.round(BUBBLE_W * k));
+    const h = Math.max(3, Math.round(BUBBLE_H * k));
+    const cx = Math.round(c.x);
+    const bottom = Math.round(c.y - (HEAD + 6) * u);
+    const left = cx - Math.round((w * u) / 2);
+    const top = bottom - h * u;
+    const box = (x, y, bw, bh, color) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, bw * u, bh * u);
+    };
+    // Two small bubbles lead from the head up to the big one.
+    box(cx + 2 * u, bottom + 2 * u, 2, 2, INK.outline);
+    box(cx + 4 * u, bottom + 4 * u, 1, 1, INK.outline);
+    // The bubble: a rounded box, dark outline, white inside.
+    box(left + u, top, w - 2, h, INK.outline);
+    box(left, top + u, w, h - 2, INK.outline);
+    box(left + u, top + u, w - 2, h - 2, INK.fill);
+    if (k < 1) return;
+    // The eraser's column, from the left edge to the right one.
+    const p = Math.min(1, Math.max(0, (t - WIPE.sweep) / (WIPE.erased - WIPE.sweep - 100)));
+    const eraseX = left + u + Math.round(p * (w - 2) * u);
+    THOUGHTS.forEach(([indent, words], row) => {
+      let x = left + (3 + indent) * u;
+      const y = top + (3 + row * 3) * u;
+      words.forEach((len, i) => {
+        for (let j = 0; j < len; j++) {
+          const px = x + j * u;
+          if (px >= eraseX && px < left + (w - 2) * u) box(px, y, 1, 1, i === 0 && row === 0 ? INK.key : INK.code);
+        }
+        x += (len + 1) * u;
+      });
+    });
+    // The eraser itself while it sweeps, slightly tilted, bobbing on the lines.
+    if (t >= WIPE.sweep && p < 1) {
+      const ex = eraseX - 2 * u;
+      const ey = top + (2 + Math.round(Math.abs(Math.sin(t / 45)) * 2)) * u;
+      box(ex, ey, 4, 6, INK.eraserDark);
+      box(ex, ey, 4, 4, INK.eraser);
+      box(ex, ey + 4 * u, 4, 1, INK.band);
+    }
   }
 }
 
@@ -1760,6 +1855,39 @@ export const WAYS_OUT = {
   portal: 'Shoots an orange portal and hops in',
 };
 
+// Moments that come from you, for the gallery: the pointer over a Clawd, a
+// click on it, a /clear.
+export const MOMENTS = {
+  hover: ['Hops when the pointer comes over it', 'mouse over'],
+  click: ['Jumps when clicked, its card opening', 'click'],
+  clear: ['Erases its thoughts: an eraser wipes the code out of its bubble', '/clear: the new conversation keeps the same Clawd'],
+};
+
+// One moment, played over and over on a small stage: a main agent and a subagent.
+export function momentPreview(moment, px, width, floor) {
+  const zone = { x0: 0, x1: width, y0: floor, y1: floor };
+  const clawds = [new Critter('main', px, Math.round(width * 0.28), floor), new Critter('sub', scaleFor('sub', px), Math.round(width * 0.72), floor)];
+  for (const c of clawds) {
+    c.zone = zone;
+    c.play('breathe', Infinity);
+  }
+  let wipes = [];
+  let next = 0;
+  return function draw(ctx, now) {
+    if (now >= next) {
+      next = now + (moment === 'clear' ? 2600 : 1400);
+      for (const c of clawds) {
+        if (moment === 'clear') wipes.push(new MemoryWipe(c, now));
+        else c.bounce(moment, now);
+      }
+    }
+    for (const w of wipes) w.update(now);
+    wipes = wipes.filter((w) => !w.over);
+    for (const c of clawds) c.draw(ctx, now);
+    for (const w of wipes) w.drawOver(ctx, now);
+  };
+}
+
 // One way in or out, played over and over on a small stage: a main agent on
 // the left, its subagent arriving or leaving to its right.
 export function ritualPreview(way, leaving, px, width, floor) {
@@ -1823,6 +1951,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
   const critters = new Map();
   let duos = [];
   let entrances = [];
+  let wipes = []; // memories being wiped by a /clear
   const lastPairing = new Map(); // zone -> time of the last pairing attempt
   let snapshot = { sessions: [] };
   let connected = false;
@@ -1952,6 +2081,13 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
       // Rooms keep each session in its own zone; the shared office has a single one.
       const zone = office.zones[office.shared ? 0 : agent.zone];
       let critter = critters.get(agent.key);
+      // A /clear: the session that took over keeps the same Clawd, which wipes its memory.
+      if (!critter && agent.clearedFrom && critters.has(agent.clearedFrom)) {
+        critter = critters.get(agent.clearedFrom);
+        critters.delete(agent.clearedFrom);
+        critters.set(agent.key, critter);
+        if (Date.now() - (agent.clearedAt ?? 0) < 5000 && !calm()) wipes.push(new MemoryWipe(critter, now));
+      }
       if (!critter) {
         const scale = scaleFor(agent.kind, settings.px);
         const parent = agent.parent && critters.get(agent.parent);
@@ -1974,6 +2110,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
       critter.update(now, dt, agent, zone);
     }
 
+    for (const wipe of wipes) wipe.update(now);
+    wipes = wipes.filter((w) => !w.over);
     for (const entrance of entrances) entrance.update(now);
     entrances = entrances.filter((m) => !m.over);
     for (const duo of duos) duo.update(now);
@@ -2027,6 +2165,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     }
     for (const duo of duos) duo.drawOver(ctx, now);
     for (const ritual of rituals) ritual.drawOver(ctx, now);
+    for (const wipe of wipes) wipe.drawOver(ctx, now);
     if (!office.bare) cat.drawOver(ctx, now, dark);
 
     ctx.textAlign = 'center';
@@ -2182,15 +2321,29 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     const [x, y] = [e.offsetX, e.offsetY];
     if (!office?.bare && cat.hit(x, y)) return cat.pet(performance.now());
     const critter = critterAt(x, y);
-    if (critter) return openCard(critter);
+    if (critter) {
+      if (!calm()) critter.bounce('click', performance.now());
+      return openCard(critter);
+    }
     if (office.ghosts?.some((g) => g.scare(x, y, performance.now()))) return;
     if (office.toggleAt?.(x, y)) return;
-    openCard(critterAt(x, y, true));
+    const near = critterAt(x, y, true);
+    if (near && !calm()) near.bounce('click', performance.now());
+    openCard(near);
   });
+  let hovered = null; // the Clawd under the pointer: it hops once when the pointer arrives
   canvas.addEventListener('mousemove', (e) => {
     const [x, y] = [e.offsetX, e.offsetY];
-    const any = (!office?.bare && cat.hit(x, y)) || critterAt(x, y, true) || office?.ghosts?.some((g) => g.hit(x, y)) || office?.hitSwitch?.(x, y);
+    const critter = critterAt(x, y, true);
+    if (critter !== hovered) {
+      hovered = critter;
+      if (critter && !critter.hop && !calm()) critter.bounce('hover', performance.now());
+    }
+    const any = (!office?.bare && cat.hit(x, y)) || critter || office?.ghosts?.some((g) => g.hit(x, y)) || office?.hitSwitch?.(x, y);
     canvas.style.cursor = any ? 'pointer' : '';
+  });
+  canvas.addEventListener('mouseleave', () => {
+    hovered = null;
   });
   card.addEventListener('click', (e) => {
     if (e.target.closest('.close')) openCard(null);
