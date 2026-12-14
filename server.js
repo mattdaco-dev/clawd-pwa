@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ACHIEVEMENTS, BY_ID, activeDay, periodKey } from './public/achievements.js';
+import { ACHIEVEMENTS, BY_ID, activeDay, dayKey, periodKey } from './public/achievements.js';
 
 const PORT = Number(process.env.CLAWD_PORT ?? 4777);
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -87,7 +87,7 @@ const STATS_FILE = join(ROOT, 'data', 'stats.json');
 const HISTORY_FILE = join(ROOT, 'data', 'stats-history.json');
 const GAIN_TTL = 20_000;
 const today = () => new Date().toLocaleDateString('sv'); // YYYY-MM-DD, local time
-const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0, testsGreen: 0, testsRed: 0, files: 0, minutes: 0, subagents: 0, web: 0 });
+const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0, testsGreen: 0, testsRed: 0, files: 0, minutes: 0, subagents: 0, web: 0, docs: 0, compactions: 0, hours: [] });
 // The files edited today, to count each one once. Kept on disk, never sent.
 let paths = new Set();
 const WORK_GAP = 15 * 60_000; // working with no event for longer: a lost session, not work
@@ -100,13 +100,13 @@ try {
   for (const [day, counts] of Object.entries(JSON.parse(await readFile(HISTORY_FILE, 'utf8')))) pastDays.set(day, counts);
 } catch {}
 function archive(day) {
+  pastDays.set(day.day, day);
   archiving = archiving.then(async () => {
     let history = {};
     try {
       history = JSON.parse(await readFile(HISTORY_FILE, 'utf8'));
     } catch {}
     history[day.day] = day;
-    pastDays.set(day.day, day);
     try {
       await mkdir(dirname(HISTORY_FILE), { recursive: true });
       await writeFile(HISTORY_FILE, JSON.stringify(history, null, 1));
@@ -146,6 +146,7 @@ function rollDay() {
   paths = new Set();
   gains = [];
   saveStats();
+  checkRestDay();
   return true;
 }
 function gain(key, kind, n) {
@@ -158,6 +159,10 @@ function gain(key, kind, n) {
   saveStats();
   const date = new Date(now);
   if (date.getMonth() === 11 && (date.getDate() === 24 || date.getDate() === 25)) unlock('elves-at-work', key);
+  // The hours with some work, for the lunch break: before noon and after 1 pm, nothing in between.
+  const hour = date.getHours();
+  if (!stats.hours.includes(hour)) stats.hours.push(hour);
+  if (hour >= 13 && stats.hours.some((h) => h < 12) && !stats.hours.includes(12)) unlock('lunch-break', key);
   checkGoals(key);
 }
 
@@ -166,7 +171,20 @@ function gain(key, kind, n) {
 // with the snapshots so the PWA can pop them.
 const ACH_FILE = join(ROOT, 'data', 'achievements.json');
 const PHOENIX_WINDOW = 5 * 60_000;
-const COUNT_KEYS = Object.keys(emptyStats()).filter((k) => k !== 'day');
+const COUNT_KEYS = Object.entries(emptyStats()).filter(([, v]) => typeof v === 'number').map(([k]) => k);
+const FIREFIGHTER_WINDOW = 60 * 60_000;
+const SPEEDRUN_WINDOW = 10 * 60_000;
+const MARATHON_SESSION = 6 * 3600_000;
+const PATIENT_ZERO = 30 * 60_000;
+// Languages, by file extension, for the polyglot: code only, no data or docs.
+const LANGUAGE_OF = {
+  js: 'js', mjs: 'js', cjs: 'js', jsx: 'js', ts: 'ts', tsx: 'ts', py: 'py', go: 'go', rs: 'rust', java: 'java', kt: 'kotlin',
+  scala: 'scala', rb: 'ruby', php: 'php', swift: 'swift', cs: 'csharp', c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp', hpp: 'cpp',
+  css: 'css', scss: 'css', less: 'css', html: 'html', vue: 'vue', svelte: 'svelte', sh: 'shell', bash: 'shell', zsh: 'shell',
+  sql: 'sql', lua: 'lua', dart: 'dart', ex: 'elixir', exs: 'elixir', zig: 'zig', r: 'r', m: 'objc', mm: 'objc',
+};
+const languagesOf = (list) => new Set([...list].map((p) => LANGUAGE_OF[extname(p).slice(1).toLowerCase()]).filter(Boolean)).size;
+let fixedCycles = []; // when red tests turned green, for the firefighter
 let achievements = { unlocked: {}, weekend: null };
 try {
   achievements = { ...achievements, ...JSON.parse(await readFile(ACH_FILE, 'utf8')) };
@@ -190,15 +208,47 @@ function saveAchievements() {
 // per period after that.
 function unlock(id, key, date = new Date()) {
   const a = BY_ID[id];
-  if (!a) return;
+  if (!a) return false;
   const scope = periodKey(a.period, date);
   const was = achievements.unlocked[id];
-  if (was?.scope === scope) return;
+  if (was?.scope === scope) return false;
   const now = date.getTime();
   achievements.unlocked[id] = { first: was?.first ?? now, last: now, count: (was?.count ?? 0) + 1, scope };
   unlocks = unlocks.filter((u) => now - u.at < GAIN_TTL);
   unlocks.push({ seq: ++unlockSeq, id, key, at: now, first: !was });
   saveAchievements();
+  return true;
+}
+
+// Active days in a row, up to today (or yesterday, today not begun yet).
+function streak(date = new Date()) {
+  const active = (d) => {
+    const key = dayKey(d);
+    return key === stats.day ? activeDay(stats) : !!pastDays.get(key) && activeDay(pastDays.get(key));
+  };
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  if (!active(d)) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (active(d) && n < 3660) {
+    n++;
+    d.setDate(d.getDate() - 1);
+  }
+  return n;
+}
+
+// A weekday off after 5 days at work in a row: checked once a day is over.
+function checkRestDay(date = new Date()) {
+  const day = (offset) => {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset);
+    return { weekday: d.getDay(), counts: pastDays.get(dayKey(d)) };
+  };
+  const off = day(-1);
+  if (off.weekday === 0 || off.weekday === 6 || (off.counts && activeDay(off.counts))) return;
+  for (let i = 2; i <= 6; i++) {
+    const before = day(-i).counts;
+    if (!before || !activeDay(before)) return;
+  }
+  unlock('rest-day', null, date);
 }
 
 const dateOf = (day) => {
@@ -218,8 +268,13 @@ function totals(period, date = new Date()) {
     const key = periodKey(period, date);
     for (const [day, s] of pastDays) if (day !== stats.day && periodKey(period, dateOf(day)) === key) add(s);
   }
+  if (period === 'day') t.languages = languagesOf(paths);
+  if (period === 'all') t.streak = streak(date);
   return t;
 }
+
+// The server was off when a day ended: the rest day is checked at start too.
+checkRestDay();
 
 function goalTotals() {
   const all = {};
@@ -244,11 +299,16 @@ function progress() {
 
 // The moments a commit can be: the first of the day, at night, a Friday
 // evening, a revert, Halloween, a weekend's two days.
-function committed(key, messages) {
+function committed(key, { messages, insertions, deletions }) {
   const date = new Date();
   const hour = date.getHours();
   const weekday = date.getDay();
   unlock('morning-coffee', key, date);
+  const session = sessions.get(sessionOf(key));
+  if (session?.bornAt && date - session.bornAt < SPEEDRUN_WINDOW) unlock('speedrun', key, date);
+  if (messages.some((m) => /^refactor\b/i.test(m)) && deletions > insertions) unlock('tidy-up', key, date);
+  if (date.getMonth() === 0 && date.getDate() === 1) unlock('fresh-start', key, date);
+  if (weekday === 5 && date.getDate() === 13) unlock('friday-13', key, date);
   if (hour < 5) unlock('night-owl', key, date);
   if (weekday === 5 && hour >= 18) unlock('living-dangerously', key, date);
   if (messages.some((m) => /^revert\b/i.test(m))) unlock('ctrl-z', key, date);
@@ -297,7 +357,10 @@ function commitsOf(p) {
   const out = typeof r === 'string' ? r : `${r?.stdout ?? ''}`;
   const messages = [...out.matchAll(COMMIT_LINE)].map((m) => m[1]);
   if (!messages.length) messages.push(command.match(/(?:-m|--message)[=\s]+(?:\$\(cat <<'?"?EOF'?"?\s*)?["']?\s*([^"'\n]*)/)?.[1] ?? '');
-  return { commits: messages.length, fixes: messages.filter((m) => FIX.test(m)).length, messages };
+  // git's summary: "3 files changed, 12 insertions(+), 40 deletions(-)".
+  const insertions = Number(out.match(/(\d+) insertions?\(\+\)/)?.[1] ?? 0);
+  const deletions = Number(out.match(/(\d+) deletions?\(-\)/)?.[1] ?? 0);
+  return { commits: messages.length, fixes: messages.filter((m) => FIX.test(m)).length, messages, insertions, deletions };
 }
 
 function count(p, key, failed) {
@@ -305,7 +368,15 @@ function count(p, key, failed) {
   if (reaction === 'tests-green') {
     gain(key, 'testsGreen', 1);
     // Phoenix: green again within 5 minutes of red tests, in the same session.
-    if (Date.now() - (lastRed.get(sessionOf(key)) ?? 0) < PHOENIX_WINDOW) unlock('phoenix', key);
+    const red = lastRed.get(sessionOf(key));
+    if (red !== undefined) {
+      const now = Date.now();
+      if (now - red < PHOENIX_WINDOW) unlock('phoenix', key);
+      // Firefighter: three red-to-green turns within the hour, any session.
+      lastRed.delete(sessionOf(key));
+      fixedCycles = [...fixedCycles.filter((t) => now - t < FIREFIGHTER_WINDOW), now];
+      if (fixedCycles.length >= 3) unlock('firefighter', key);
+    }
   }
   if (reaction === 'tests-red') {
     gain(key, 'testsRed', 1);
@@ -321,6 +392,9 @@ function count(p, key, failed) {
   }
   if (EDIT_TOOLS.has(p.tool_name)) {
     const { added, removed } = editedLines(p);
+    if (added >= 500) unlock('big-bang', key);
+    const original = p.tool_response?.originalFile;
+    if (p.tool_name === 'Edit' && added <= 1 && removed <= 1 && added + removed > 0 && typeof original === 'string' && lineCount(original) > 1000) unlock('surgeon', key);
     gain(key, 'added', added);
     gain(key, 'removed', removed);
   } else if (p.tool_name === 'Bash') {
@@ -328,7 +402,8 @@ function count(p, key, failed) {
     if (!made) return;
     gain(key, 'commits', made.commits);
     gain(key, 'fixes', made.fixes);
-    committed(key, made.messages);
+    gain(key, 'docs', made.messages.filter((m) => /^docs\b/i.test(m)).length);
+    committed(key, made);
   }
 }
 
@@ -506,6 +581,8 @@ function apply(p) {
     case 'SessionStart':
       // Fired again once a compaction is done: not a new session.
       if (p.source !== 'compact') set(s, 'idle');
+      // A brand new session: the speedrun clock starts.
+      if (p.source === 'startup') s.bornAt = Date.now();
       break;
     case 'Stop':
     case 'StopFailure':
@@ -537,6 +614,7 @@ function apply(p) {
       // Tidies its notes while the conversation is compacted, then goes back to what it was doing.
       s.beforeCompact = { state: s.state, activity: s.activity, tool: s.tool };
       set(s, 'working', 'compact');
+      gain(s.id, 'compactions', 1);
       break;
     case 'PostCompact':
       if (s.beforeCompact) set(s, s.beforeCompact.state, s.beforeCompact.activity, s.beforeCompact.tool);
@@ -613,6 +691,16 @@ setInterval(() => {
       a.workMs -= minutes * 60_000;
       gain(key, 'minutes', minutes);
       changed = true;
+    }
+  }
+  // Achievements that come with time: sessions side by side, a long session, a long wait.
+  const live = [...sessions.values()].filter((s) => now - s.seenAt <= WORK_GAP);
+  const working = live.filter((s) => s.state === 'working');
+  if (working.length >= 3) changed = unlock('multitasker', working[0].id) || changed;
+  for (const s of live) {
+    if (now - s.startedAt > MARATHON_SESSION) changed = unlock('marathon-session', s.id) || changed;
+    for (const [key, a] of [[s.id, s], ...[...s.subagents.values()].map((sub) => [`${s.id}/${sub.id}`, sub])]) {
+      if (a.state === 'waiting' && now - a.since > PATIENT_ZERO) changed = unlock('patient-zero', key) || changed;
     }
   }
   if (changed) broadcast();
