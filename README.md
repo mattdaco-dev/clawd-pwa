@@ -81,7 +81,11 @@ to 50,000 lines in a day); the others are moments (a commit after
 midnight, red tests turned green within five minutes, a refactor that shrinks the code…). Secret
 ones show as "???" until you get them. An achievement unlocks once for good and then counts the
 days, weeks or months you earn it again. The first time, a toast slides in under the trophy
-button, with an 8-bit jingle if you turn the achievement sound on in the menu.
+button, with an 8-bit jingle if you turn the achievement sound on in the menu, and the counter it
+is about shines while the toast is up: a quiet gold glow for a first tier, louder up the ladder,
+star power for the last one.
+
+In a small window, the counters squeeze onto one row between the menu and the trophy buttons.
 
 Each finished day is kept in `data/stats-history.json`, for the week, month and year totals (and
 for charts later). If the server missed part of the day (it was off, or you just installed it),
@@ -201,7 +205,8 @@ The round button at the top left opens the menu:
 - **Demo**: three made-up sessions looping through a script, no Claude Code needed. Its bar
   lets you try everything: backdrop, layout, outside view, pixel size, time, weather, season,
   adding Clawds and subagents, forcing a state, tool errors, random picks.
-- **Gallery**: every animation, grouped by activity.
+- **Gallery**: every animation, grouped by activity, plus what a Clawd does when you point at it,
+  click it or `/clear` its conversation.
 - **Detach Live**: the scene moves into a Picture-in-Picture window that stays
   on top of other windows and shrinks down to 240 px wide, handy to keep in a corner of the screen.
 
