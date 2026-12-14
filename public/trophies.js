@@ -1,7 +1,8 @@
 // Achievements on the Live scene: a trophy button at the top right with the
 // count unlocked, a toast sliding in under it when one is unlocked for the
 // first time, and a panel listing them all, by period.
-import { ACHIEVEMENTS, PERIODS } from './achievements.js';
+import { ACHIEVEMENTS, COUNTER_OF, PERIODS } from './achievements.js';
+import { celebrate, effectFor } from './celebrate.js';
 
 const FRESH = 15_000; // older unlocks are not popped (the page was closed meanwhile)
 const TOAST_FOR = 10_000;
@@ -218,6 +219,10 @@ export function createTrophies(root, { sound = false } = {}) {
     el.insertAdjacentHTML('beforeend', `<div><div class="kicker">Achievement unlocked</div><strong>${esc(a.name)}</strong><p>${esc(a.desc)}</p></div><div class="pts">+${a.pts}</div>`);
     stack.append(el);
     if (sound) jingle(doc.defaultView ?? window);
+    // Its counter shines as long as the toast is up (the trophy button when it
+    // has none), the louder the higher the achievement.
+    const counter = COUNTER_OF[a.group] && root.querySelector(`.counters .counter.${COUNTER_OF[a.group]}`);
+    celebrate(counter || button, TOAST_FOR, effectFor(a));
     setTimeout(() => {
       el.classList.add('out');
       el.addEventListener('animationend', () => el.remove(), { once: true });

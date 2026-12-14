@@ -1037,6 +1037,88 @@ body {
   }
 }
 
+/* A counter (or the trophy button) shining while its achievement pops. */
+.counter.celebrating {
+  position: relative;
+}
+
+.trophy-button.poke {
+  animation: jelly 520ms ease-out;
+}
+
+.celebrate-glint {
+  overflow: hidden;
+  outline: 2px solid #ffd860;
+}
+
+.celebrate-glint::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.75) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: glint 1.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes glint {
+  60%, 100% { transform: translateX(120%); }
+}
+
+.celebrate-breathe,
+.celebrate-breathe.poke,
+.celebrate-halo,
+.celebrate-halo.poke {
+  animation: jelly 520ms ease-out, halo 1.2s ease-in-out infinite;
+}
+
+@keyframes halo {
+  0%, 100% { box-shadow: 0 0 0 2px #ffd860, 0 0 4px 1px rgb(255 216 96 / 0.4); }
+  50% { box-shadow: 0 0 0 2px #fff4c0, 0 0 16px 5px rgb(255 216 96 / 0.85); }
+}
+
+/* Star power, for the last tier: the colors, at full speed. */
+.celebrate-star,
+.celebrate-star.poke {
+  animation: jelly 520ms ease-out, star 0.5s steps(6) infinite;
+}
+
+@keyframes star {
+  0% { background: #f83850; }
+  17% { background: #f8a800; }
+  33% { background: #58d854; }
+  50% { background: #3cbcfc; }
+  67% { background: #9878f8; }
+  83% { background: #f878f8; }
+  100% { background: #f83850; }
+}
+
+.sparkle {
+  position: absolute;
+  z-index: 1;
+  width: 15px;
+  height: 15px;
+  image-rendering: pixelated;
+  pointer-events: none;
+  animation: twinkle 600ms steps(4) both;
+}
+
+@keyframes twinkle {
+  0% { transform: scale(0); }
+  40% { transform: scale(1.2); }
+  70% { transform: scale(0.8); }
+  100% { transform: scale(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .celebrate-glint::after,
+  .celebrate-breathe,
+  .celebrate-halo,
+  .celebrate-star {
+    animation: none;
+  }
+}
+
 /* Narrow: under the menu and trophy buttons rather than squeezed between them. */
 @container (max-width: 760px) {
   .counters {
