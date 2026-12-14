@@ -128,6 +128,22 @@ export const RENAMED = {
   'fixes-10': 'bug-slayer-1', 'fixes-100': 'bug-slayer-2', 'fixes-1000': 'bug-slayer-3', 'lines-10k': 'prolific-1', 'lines-1m': 'prolific-3',
 };
 
+// The counter each achievement is about, by group: it shines while the
+// achievement pops. The others (days at work, sessions, dates) have none, and
+// the trophy button shines instead.
+const ABOUT = {
+  added: ['wall-of-text', 'ten-thousand', 'novelist', 'prolific', 'balanced'],
+  removed: ['spring-cleaning', 'less-is-more', 'tidy-up'],
+  fixes: ['exterminator', 'bug-hunter', 'pest-control', 'bug-slayer'],
+  commits: ['commit-machine', 'centurion', 'commit-legend', 'docs-hero', 'morning-coffee', 'weekend-warrior', 'speedrun', 'night-owl', 'living-dangerously', 'ctrl-z', 'trick-or-commit', 'fresh-start', 'friday-13'],
+  tests: ['all-green', 'test-addict', 'phoenix', 'firefighter'],
+  files: ['librarian', 'polyglot', 'big-bang', 'surgeon'],
+  minutes: ['overtime', 'hours-logged', 'marathon-session'],
+  subagents: ['hive-mind', 'clawd-army'],
+  web: ['surfer', 'researcher'],
+};
+export const COUNTER_OF = Object.fromEntries(Object.entries(ABOUT).flatMap(([counter, groups]) => groups.map((g) => [g, counter])));
+
 export const BY_ID = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));
 
 const pad = (n) => String(n).padStart(2, '0');
