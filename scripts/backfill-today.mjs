@@ -43,7 +43,7 @@ function toolEvents(entries, sessionId, key) {
         if (block?.type !== 'tool_use') continue;
         calls.set(block.id, block);
         // A subagent called by the main agent.
-        if ((block.name === 'Agent' || block.name === 'Task') && key === sessionId && isToday(at)) events.push({ at, type: 'subagent', key });
+        if ((block.name === 'Agent' || block.name === 'Task') && key === sessionId && isToday(at)) events.push({ at, type: 'subagent', key, agentType: block.input?.subagent_type ?? null });
       }
     } else if (e.type === 'user' && e.toolUseResult !== undefined && isToday(at)) {
       const result = (e.message?.content ?? []).find((c) => c?.type === 'tool_result');
@@ -56,6 +56,9 @@ function toolEvents(entries, sessionId, key) {
         failed: !!result.is_error,
         payload: { session_id: sessionId, hook_event_name: result.is_error ? 'PostToolUseFailure' : 'PostToolUse', tool_name: call.name, tool_input: call.input, tool_response: e.toolUseResult },
       });
+    } else if (e.type === 'user' && key === sessionId && isToday(at) && /<command-name>\/[\w:-]*review[\w:-]*<\/command-name>/i.test(typeof e.message?.content === 'string' ? e.message.content : '')) {
+      // A review typed as a slash command.
+      events.push({ at, type: 'review', key });
     } else if (e.type === 'system' && e.subtype === 'compact_boundary' && isToday(at) && key === sessionId) {
       events.push({ at, type: 'compact', key });
     }

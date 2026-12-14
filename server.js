@@ -91,7 +91,7 @@ const GAIN_TTL = 20_000;
 let replayAt = null;
 const clock = () => replayAt ?? Date.now();
 const today = () => new Date(clock()).toLocaleDateString('sv'); // YYYY-MM-DD, local time
-const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0, testsGreen: 0, testsRed: 0, files: 0, minutes: 0, subagents: 0, web: 0, docs: 0, compactions: 0, hours: [] });
+const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0, testsGreen: 0, testsRed: 0, files: 0, minutes: 0, subagents: 0, web: 0, docs: 0, compactions: 0, reviews: 0, hours: [] });
 // The files edited today, to count each one once. Kept on disk, never sent.
 let paths = new Set();
 const WORK_GAP = 15 * 60_000; // working with no event for longer: a lost session, not work
@@ -381,6 +381,12 @@ function commitsOf(p) {
   return { commits: messages.length, fixes: messages.filter((m) => FIX.test(m)).length, messages, insertions, deletions };
 }
 
+// A review: a review skill run (by the agent, or typed as a slash command) or
+// a reviewer subagent started. A skill that starts reviewers counts each.
+const REVIEW_SKILL = /review/i;
+const REVIEW_AGENT = /review|auditor/i;
+const reviewCommand = (prompt) => typeof prompt === 'string' && /^\/[\w:-]*review/i.test(prompt.trim());
+
 function count(p, key, failed) {
   const reaction = reactionTo(p, failed);
   if (reaction === 'tests-green') {
@@ -401,6 +407,7 @@ function count(p, key, failed) {
     lastRed.set(sessionOf(key), clock());
   }
   if (failed) return;
+  if (p.tool_name === 'Skill' && REVIEW_SKILL.test(p.tool_input?.skill ?? '')) gain(key, 'reviews', 1);
   if (WEB_TOOLS.has(p.tool_name)) gain(key, 'web', 1);
   const path = FILE_TOOLS.has(p.tool_name) && (p.tool_input?.file_path ?? p.tool_input?.notebook_path);
   if (path && !paths.has(path)) {
@@ -635,6 +642,7 @@ function apply(p) {
       break;
     case 'UserPromptSubmit':
       set(s, 'working', 'think');
+      if (reviewCommand(p.prompt)) gain(s.id, 'reviews', 1);
       break;
     case 'PreToolUse':
       if (WAIT_TOOLS.has(p.tool_name)) set(agent, 'waiting', 'flag', p.tool_name);
@@ -674,6 +682,7 @@ function apply(p) {
     case 'SubagentStart': {
       s.subagents.set(p.agent_id, { id: p.agent_id, type: p.agent_type ?? 'agent', startedAt: Date.now() });
       gain(s.id, 'subagents', 1);
+      if (REVIEW_AGENT.test(p.agent_type ?? '')) gain(s.id, 'reviews', 1);
       const running = [...sessions.values()].reduce((n, o) => n + o.subagents.size, 0);
       if (running >= 5) unlock('clawd-army', s.id);
       set(s.subagents.get(p.agent_id), 'working', 'think');
@@ -689,7 +698,8 @@ function apply(p) {
 // day's counters start over, then each event is counted at its own time,
 // unlocking achievements on the way. Sessions and Clawds are left alone.
 // Events: { at, type: 'tool', payload, failed } | { at, type: 'minutes', key, n }
-// | { at, type: 'subagent', key } | { at, type: 'compact', key }.
+// | { at, type: 'subagent', key, agentType } | { at, type: 'review', key }
+// | { at, type: 'compact', key }.
 function replay(events) {
   stats = emptyStats();
   paths = new Set();
@@ -702,7 +712,10 @@ function replay(events) {
       replayAt = e.at;
       if (e.type === 'tool') count(e.payload, e.key, !!e.failed);
       else if (e.type === 'minutes') gain(e.key, 'minutes', e.n);
-      else if (e.type === 'subagent') gain(e.key, 'subagents', 1);
+      else if (e.type === 'subagent') {
+        gain(e.key, 'subagents', 1);
+        if (REVIEW_AGENT.test(e.agentType ?? '')) gain(e.key, 'reviews', 1);
+      } else if (e.type === 'review') gain(e.key, 'reviews', 1);
       else if (e.type === 'compact') gain(e.key, 'compactions', 1);
     }
   } finally {
