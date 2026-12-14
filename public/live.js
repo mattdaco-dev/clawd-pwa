@@ -2081,6 +2081,9 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
   const card = root.querySelector('.agent-card');
   const counters = createCounters(root, settings.counters);
   const trophies = createTrophies(root, { sound: settings.sound === 'on' });
+  // The counters keep clear of the trophy button, whose width follows its count.
+  const trophyButton = root.querySelector('.trophy-button');
+  let trophyWidth = 0;
   let demoTrophyAt = performance.now() + 6000; // when the demo pops its next made-up achievement
   let demoGainAt = 0; // when the demo makes up its next gain
 
@@ -2329,6 +2332,10 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     if (demo && now >= demoGainAt) {
       demoGainAt = now + 1500 + Math.random() * 3500;
       demoGain(agents.filter((a) => a.state === 'working'));
+    }
+    if (trophyButton.offsetWidth !== trophyWidth) {
+      trophyWidth = trophyButton.offsetWidth;
+      root.style.setProperty('--trophy-w', `${trophyWidth}px`);
     }
     counters.frame(now, spotOf);
     if (demo && now >= demoTrophyAt) {
