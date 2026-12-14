@@ -2,6 +2,7 @@ import { DECORS, DEFAULT_SETTINGS, LAYOUTS, OUTSIDES, PIXEL_SIZES } from './deco
 import { createDemoBar, createDemoModel } from './demo.js';
 import { createGallery } from './gallery.js';
 import { createLive } from './live.js';
+import { COUNTER_STYLES } from './counters.js';
 
 // Scene settings are a per-viewer convenience; storage may be unavailable.
 const SETTINGS_KEY = 'clawd.settings';
@@ -14,6 +15,7 @@ if (!(settings.layout in LAYOUTS)) settings.layout = DEFAULT_SETTINGS.layout;
 if (!(settings.outside in OUTSIDES)) settings.outside = DEFAULT_SETTINGS.outside;
 if (!['on', 'off'].includes(settings.desk)) settings.desk = DEFAULT_SETTINGS.desk;
 if (!PIXEL_SIZES.includes(settings.px)) settings.px = DEFAULT_SETTINGS.px;
+if (!(settings.counters in COUNTER_STYLES)) settings.counters = DEFAULT_SETTINGS.counters;
 const canNotify = 'Notification' in window && 'serviceWorker' in navigator;
 if (!canNotify || Notification.permission !== 'granted') settings.notify = 'off';
 document.querySelector('[data-notify]').hidden = !canNotify;

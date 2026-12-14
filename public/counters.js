@@ -3,19 +3,34 @@
 // reaches and pokes it like a jelly.
 
 const WHITE = '#fff';
+const GREEN = '#58f858';
+const RED = '#ff6a5a';
 const clock = (minutes) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
-// Each badge shows one or more counts (kinds), as segments of glyphs and colors.
+// Each badge: an icon, then one or more counts (kinds) as segments of glyphs.
+// Segments without a color take the style's ink (see paintText).
 const BADGES = [
-  { id: 'added', title: 'Lines added today', text: (v) => [['plus', WHITE], [v.added]] },
-  { id: 'removed', title: 'Lines removed today', text: (v) => [['minus', WHITE], [v.removed]] },
-  { id: 'fixes', title: 'Bugs fixed today', text: (v) => [['bug', WHITE], [v.fixes]] },
-  { id: 'commits', title: 'Commits today', text: (v) => [['commit', WHITE], [v.commits]] },
-  { id: 'tests', kinds: ['testsGreen', 'testsRed'], title: 'Test runs today: green, red', text: (v) => [['check', '#58f858'], [v.testsGreen], ['space'], ['cross', '#ff6a5a'], [v.testsRed]] },
-  { id: 'files', title: 'Files edited today', text: (v) => [['page', WHITE], [v.files]] },
-  { id: 'minutes', title: 'Working time today, every agent together (h:mm)', text: (v) => [['clock', WHITE], [clock(v.minutes)]] },
-  { id: 'subagents', title: 'Subagents called today', text: (v) => [['clawd', WHITE], [v.subagents]] },
-  { id: 'web', title: 'Web pages and searches today', text: (v) => [['globe', WHITE], [v.web]] },
+  { id: 'added', title: 'Lines added today', icon: 'plus', num: (v) => [[v.added]] },
+  { id: 'removed', title: 'Lines removed today', icon: 'minus', num: (v) => [[v.removed]] },
+  { id: 'fixes', title: 'Bugs fixed today', icon: 'bug', num: (v) => [[v.fixes]] },
+  { id: 'commits', title: 'Commits today', icon: 'commit', num: (v) => [[v.commits]] },
+  { id: 'tests', kinds: ['testsGreen', 'testsRed'], title: 'Test runs today: green, red', icon: 'check', iconColor: GREEN, num: (v) => [[v.testsGreen], ['space'], ['cross', RED], [v.testsRed]] },
+  { id: 'files', title: 'Files edited today', icon: 'page', num: (v) => [[v.files]] },
+  { id: 'minutes', title: 'Working time today, every agent together (h:mm)', icon: 'clock', num: (v) => [[clock(v.minutes)]] },
+  { id: 'subagents', title: 'Subagents called today', icon: 'clawd', num: (v) => [[v.subagents]] },
+  { id: 'web', title: 'Web pages and searches today', icon: 'globe', num: (v) => [[v.web]] },
 ];
+// The looks the counters can take (the Counters setting); the colors of the
+// text come from the style sheet, the shadow under it from here.
+export const COUNTER_STYLES = {
+  'hud-split': { shadow: false },
+  hud: { shadow: false },
+  nes: { shadow: true },
+  dialog: { shadow: false },
+  capsule: { shadow: false },
+  arcade: { shadow: true },
+  neon: { shadow: false },
+};
+export const DEFAULT_COUNTER_STYLE = 'hud-split';
 const KINDS = BADGES.flatMap((b) => b.kinds ?? [b.id]);
 const BADGE_OF = Object.fromEntries(BADGES.flatMap((b) => (b.kinds ?? [b.id]).map((k) => [k, b.id])));
 const FRESH = 8000; // older gains only show in the totals, without bubbles
@@ -50,33 +65,40 @@ const GLYPHS = {
 const GLYPH_H = 7;
 const DOT = 2; // css px per font pixel
 
-// Segments: [glyph, color] for one glyph, [value] for a number in white.
-function paintText(canvas, segments) {
+// Segments: [glyph, color] for one glyph, [value] for a number; without a
+// color, a segment takes the ink. Options: the ink, a drop shadow color (or
+// null), the size of a font pixel.
+function paintText(canvas, segments, { ink = WHITE, shadow = 'rgb(0 0 0 / 0.45)', dot = DOT } = {}) {
   const glyphs = [];
   const colors = [];
-  for (const [what, color = WHITE] of segments) {
+  for (const [what, color = ink] of segments) {
     const list = typeof what === 'number' || /^[\d:]+$/.test(what) ? [...String(what)] : [what];
     for (const g of list) {
       glyphs.push(g);
       colors.push(color);
     }
   }
+  const pad = 0;
+  const drop = shadow ? 1 : 0;
   const dpr = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
   const widths = glyphs.map((g) => GLYPHS[g][0].length);
-  const w = widths.reduce((a, b) => a + b, 0) + (glyphs.length - 1) + 1; // a gap between glyphs, room for the shadow
-  const h = GLYPH_H + 1;
-  canvas.style.width = `${w * DOT}px`;
-  canvas.style.height = `${h * DOT}px`;
-  canvas.width = Math.round(w * DOT * dpr);
-  canvas.height = Math.round(h * DOT * dpr);
+  const w = widths.reduce((a, b) => a + b, 0) + (glyphs.length - 1) + 2 * pad + drop; // a gap between glyphs
+  const h = GLYPH_H + 2 * pad + drop;
+  canvas.style.width = `${w * dot}px`;
+  canvas.style.height = `${h * dot}px`;
+  canvas.width = Math.round(w * dot * dpr);
+  canvas.height = Math.round(h * dot * dpr);
   const ctx = canvas.getContext('2d');
-  ctx.setTransform(DOT * dpr, 0, 0, DOT * dpr, 0, 0);
-  for (const [shadow, off] of [[true, 1], [false, 0]]) {
-    let x = 0;
+  ctx.setTransform(dot * dpr, 0, 0, dot * dpr, 0, 0);
+  const layers = [];
+  if (shadow) layers.push([shadow, 1, 1]);
+  layers.push([null, 0, 0]);
+  for (const [color, ox, oy] of layers) {
+    let x = pad;
     glyphs.forEach((g, i) => {
-      ctx.fillStyle = shadow ? 'rgb(0 0 0 / 0.45)' : colors[i];
+      ctx.fillStyle = color ?? colors[i];
       GLYPHS[g].forEach((row, y) => {
-        for (let dx = 0; dx < row.length; dx++) if (row[dx] === '#') ctx.fillRect(x + dx + off, y + off, 1, 1);
+        for (let dx = 0; dx < row.length; dx++) if (row[dx] === '#') ctx.fillRect(x + dx + ox, pad + y + oy, 1, 1);
       });
       x += widths[i] + 1;
     });
@@ -93,23 +115,31 @@ function shares(n) {
   return Array.from({ length: count }, (_, i) => base + (i < n % count ? 1 : 0));
 }
 
-export function createCounters(root) {
+export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
   const doc = root.ownerDocument;
   const bar = doc.createElement('div');
   bar.className = 'counters';
+  const row = doc.createElement('div');
+  row.className = 'counter-row';
+  bar.append(row);
   const layer = doc.createElement('div');
   layer.className = 'bubbles';
   root.append(layer, bar);
 
   const badges = {};
-  for (const { id, title, text } of BADGES) {
+  for (const badge of BADGES) {
     const el = doc.createElement('div');
-    el.className = `counter ${id}`;
-    el.title = title;
-    const canvas = doc.createElement('canvas');
-    el.append(canvas);
-    bar.append(el);
-    badges[id] = { el, canvas, text, shown: null };
+    el.className = `counter ${badge.id}`;
+    el.title = badge.title;
+    const [icon, number] = ['ic', 'num'].map((cls) => {
+      const span = doc.createElement('span');
+      span.className = cls;
+      span.append(doc.createElement('canvas'));
+      el.append(span);
+      return span;
+    });
+    row.append(el);
+    badges[badge.id] = { ...badge, el, iconEl: icon, numEl: number, shown: null };
   }
 
   const zeros = () => Object.fromEntries(KINDS.map((k) => [k, 0]));
@@ -119,16 +149,29 @@ export function createCounters(root) {
   let day = null;
   let lastGain = null; // the newest gain already handled; null before the first snapshot
 
-  function render() {
+  // Paints the icons and numbers that changed, or all of them (a new style).
+  function render(all = false) {
     const values = Object.fromEntries(KINDS.map((k) => [k, Math.max(0, totals[k] - inFlight[k])]));
+    const { shadow } = COUNTER_STYLES[style];
+    const opts = (span) => ({ ink: getComputedStyle(span).color, shadow: shadow ? undefined : null });
     for (const b of Object.values(badges)) {
-      const segments = b.text(values);
+      const segments = b.num(values);
       const key = JSON.stringify(segments);
-      if (key === b.shown) continue;
+      if (all || b.style !== style) paintText(b.iconEl.firstChild, [[b.icon, b.iconColor]], opts(b.iconEl));
+      if (key === b.shown && b.style === style && !all) continue;
       b.shown = key;
-      paintText(b.canvas, segments);
+      b.style = style;
+      paintText(b.numEl.firstChild, segments, opts(b.numEl));
     }
   }
+
+  function setStyle(next) {
+    style = next in COUNTER_STYLES ? next : DEFAULT_COUNTER_STYLE;
+    bar.dataset.style = style;
+    // Colors come from the style sheet: only known once the bar is in the page.
+    if (bar.isConnected) render(true);
+  }
+  setStyle(style);
 
   function poke(kind) {
     const el = badges[BADGE_OF[kind]].el;
@@ -160,6 +203,7 @@ export function createCounters(root) {
   }
 
   return {
+    setStyle,
     // The server's counters and its recent gains.
     sync(stats, gains = []) {
       if (!stats) return;

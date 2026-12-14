@@ -1814,7 +1814,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
   const canvas = root.querySelector('canvas');
   const status = root.querySelector('.status');
   const card = root.querySelector('.agent-card');
-  const counters = createCounters(root);
+  const counters = createCounters(root, settings.counters);
   let demoGainAt = 0; // when the demo makes up its next gain
 
   const critters = new Map();
@@ -2239,6 +2239,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     },
     setSettings(next) {
       settings = next;
+      counters.setStyle(settings.counters);
     },
     setView(next) {
       view = { ...view, ...next };
