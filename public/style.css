@@ -1125,8 +1125,8 @@ body {
 @container (max-width: 760px) {
   .counters {
     top: 12px;
-    left: 54px;
-    right: 72px;
+    left: 52px;
+    right: 68px;
     min-height: 36px;
     align-items: center;
   }
@@ -1136,8 +1136,8 @@ body {
   }
 
   .counters[data-style] .counter {
-    gap: 2px;
-    padding: 4px;
+    gap: 0;
+    padding: 4px 3px;
     border-radius: 5px;
   }
 

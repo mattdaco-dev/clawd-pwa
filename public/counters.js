@@ -6,27 +6,19 @@ const WHITE = '#fff';
 const GREEN = '#58f858';
 const RED = '#ff6a5a';
 const clock = (minutes) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
-// Big numbers, shortened on a narrow scene: 3936 is 3.9k, 125000 is 125k.
-export function short(n) {
-  if (n < 1000) return String(n);
-  if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
-  if (n < 1_000_000) return `${Math.floor(n / 1000)}k`;
-  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-}
 const NARROW = 760; // px: the scene width under which the counters go compact (see style.css)
-// Each badge: an icon, then one or more counts (kinds) as segments of glyphs,
-// its numbers passed through f (as they are, or shortened).
+// Each badge: an icon, then one or more counts (kinds) as segments of glyphs.
 // Segments without a color take the style's ink (see paintText).
 const BADGES = [
-  { id: 'added', title: 'Lines added today', icon: 'plus', num: (v, f) => [[f(v.added)]] },
-  { id: 'removed', title: 'Lines removed today', icon: 'minus', num: (v, f) => [[f(v.removed)]] },
-  { id: 'fixes', title: 'Bugs fixed today', icon: 'bug', num: (v, f) => [[f(v.fixes)]] },
-  { id: 'commits', title: 'Commits today', icon: 'commit', num: (v, f) => [[f(v.commits)]] },
-  { id: 'tests', kinds: ['testsGreen', 'testsRed'], title: 'Test runs today: green, red', icon: 'check', iconColor: GREEN, num: (v, f) => [[f(v.testsGreen)], ['space'], ['cross', RED], [f(v.testsRed)]] },
-  { id: 'files', title: 'Files edited today', icon: 'page', num: (v, f) => [[f(v.files)]] },
+  { id: 'added', title: 'Lines added today', icon: 'plus', num: (v) => [[v.added]] },
+  { id: 'removed', title: 'Lines removed today', icon: 'minus', num: (v) => [[v.removed]] },
+  { id: 'fixes', title: 'Bugs fixed today', icon: 'bug', num: (v) => [[v.fixes]] },
+  { id: 'commits', title: 'Commits today', icon: 'commit', num: (v) => [[v.commits]] },
+  { id: 'tests', kinds: ['testsGreen', 'testsRed'], title: 'Test runs today: green, red', icon: 'check', iconColor: GREEN, num: (v) => [[v.testsGreen], ['space'], ['cross', RED], [v.testsRed]] },
+  { id: 'files', title: 'Files edited today', icon: 'page', num: (v) => [[v.files]] },
   { id: 'minutes', title: 'Working time today, every agent together (h:mm)', icon: 'clock', num: (v) => [[clock(v.minutes)]] },
-  { id: 'subagents', title: 'Subagents called today', icon: 'clawd', num: (v, f) => [[f(v.subagents)]] },
-  { id: 'web', title: 'Web pages and searches today', icon: 'globe', num: (v, f) => [[f(v.web)]] },
+  { id: 'subagents', title: 'Subagents called today', icon: 'clawd', num: (v) => [[v.subagents]] },
+  { id: 'web', title: 'Web pages and searches today', icon: 'globe', num: (v) => [[v.web]] },
 ];
 // The looks the counters can take (the Counters setting); the colors of the
 // text come from the style sheet, the shadow under it from here.
@@ -69,9 +61,6 @@ const GLYPHS = {
   clawd: ['         ', ' ####### ', ' # ### # ', '#########', ' ####### ', ' # # # # ', '         '],
   globe: ['  ###  ', ' # # # ', '#  #  #', '#######', '#  #  #', ' # # # ', '  ###  '],
   ':': ['  ', '##', '##', '  ', '##', '##', '  '],
-  '.': ['  ', '  ', '  ', '  ', '  ', '##', '##'],
-  k: ['##    ', '##    ', '##  ##', '## ## ', '####  ', '## ## ', '##  ##'],
-  M: ['##   ##', '### ###', '#######', '## # ##', '##   ##', '##   ##', '##   ##'],
   space: ['  ', '  ', '  ', '  ', '  ', '  ', '  '],
 };
 const GLYPH_H = 7;
@@ -84,7 +73,7 @@ function paintText(canvas, segments, { ink = WHITE, shadow = 'rgb(0 0 0 / 0.45)'
   const glyphs = [];
   const colors = [];
   for (const [what, color = ink] of segments) {
-    const list = typeof what === 'number' || /^[\d:.kM]+$/.test(what) ? [...String(what)] : [what];
+    const list = typeof what === 'number' || /^[\d:]+$/.test(what) ? [...String(what)] : [what];
     for (const g of list) {
       glyphs.push(g);
       colors.push(color);
@@ -243,14 +232,13 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
   function render(all = false) {
     const values = Object.fromEntries(KINDS.map((k) => [k, Math.max(0, totals[k] - inFlight[k])]));
     const narrow = root.clientWidth > 0 && root.clientWidth < NARROW;
-    const f = narrow ? short : String;
     // A smaller font on a narrow scene, where it stays sharp: 3 screen pixels a font pixel.
     const dpr = doc.defaultView?.devicePixelRatio || 1;
     const dot = narrow && dpr >= 2 ? 1.5 : DOT;
     const { shadow } = COUNTER_STYLES[style];
     const opts = (span) => ({ ink: getComputedStyle(span).color, shadow: shadow ? undefined : null, dot });
     for (const b of Object.values(badges)) {
-      const segments = b.num(values, f);
+      const segments = b.num(values);
       const key = JSON.stringify(segments);
       if (all || b.style !== style) paintText(b.iconEl.firstChild, [[b.icon, b.iconColor]], opts(b.iconEl));
       if (key === b.shown && b.style === style && !all) continue;
@@ -260,7 +248,7 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
     }
   }
 
-  // Crossing the narrow width changes how numbers are written.
+  // Crossing the narrow width changes the font size.
   let narrow = null;
   new (doc.defaultView ?? window).ResizeObserver(() => {
     const now = root.clientWidth > 0 && root.clientWidth < NARROW;
