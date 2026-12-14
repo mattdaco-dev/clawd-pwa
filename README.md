@@ -38,7 +38,7 @@ install from Chrome. The hook doesn't slow your prompts down and costs no tokens
 - **The day's counters**: lines added and removed, bugs fixed, commits, test runs, files edited,
   working time, subagents and web pages, fed live by energy shots that fly from the Clawd that
   earned them (see [Counters and achievements](#counters-and-achievements)).
-- **Achievements**, as in a retro game: 119 tiers over the day, week, month, year and all time,
+- **Achievements**, as in a retro game: 187 tiers over the day, week, month, year and all time,
   plus secret ones, popping at the top right when you unlock them.
 
 From there, a lot can be customized: full office, outside view, pixel size, season… (see
@@ -74,8 +74,9 @@ arcade button and neon.
 <img src="docs/achievements.png" width="420" align="right" alt="The achievements panel: tabs by period, then one line per achievement with its tier pips, its next goal and a progress bar">
 
 The trophy button at the top right counts the achievements unlocked and opens them all, by
-period: day, week, month, year, all time and secret. Most come in tiers, from bronze to diamond
-(Wall of Text I to V, from 500 to 10,000 lines in a day); the others are moments (a commit after
+period: day, week, month, year, all time and secret. Most come in up to seven tiers, from bronze
+to a rainbow master tier, their goals climbing by 1, 2.5, 5, 10… (Wall of Text I to VII, from 500
+to 50,000 lines in a day); the others are moments (a commit after
 midnight, red tests turned green within five minutes, a refactor that shrinks the code…). Secret
 ones show as "???" until you get them. An achievement unlocks once for good and then counts the
 days, weeks or months you earn it again. The first time, a toast slides in under the trophy

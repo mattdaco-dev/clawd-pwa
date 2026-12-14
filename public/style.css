@@ -804,6 +804,19 @@ body {
 .ach-icon.secret { --tile: #6844fc; --edge: #2800a8; }
 .ach-icon.platinum { --tile: #a8d8e8; --edge: #3c6c80; }
 .ach-icon.diamond { --tile: #38c8f8; --edge: #0058a8; }
+.ach-icon.ruby { --tile: #d8204c; --edge: #680018; }
+.ach-icon.master { --tile: #e0a800; --edge: #4c1c8c; }
+
+/* The last tier: a rainbow running across the tile. */
+.ach-icon.master {
+  background: linear-gradient(120deg, #f83850, #f8a800, #58d854, #3cbcfc, #9878f8, #f83850);
+  background-size: 300% 100%;
+  animation: master 4s linear infinite;
+}
+
+@keyframes master {
+  to { background-position: 300% 0; }
+}
 
 /* The tiers of a ladder, as pips after its name. */
 .pips {
@@ -826,6 +839,8 @@ body {
 .pip.on.gold { background: #e0a800; border-color: #ffd860; }
 .pip.on.platinum { background: #a8d8e8; border-color: #e0f4fc; }
 .pip.on.diamond { background: #38c8f8; border-color: #a0e8ff; }
+.pip.on.ruby { background: #d8204c; border-color: #ff7890; }
+.pip.on.master { background: linear-gradient(135deg, #f83850, #f8a800, #58d854, #3cbcfc, #9878f8); border-color: #fff; }
 
 .ach-icon.shine {
   position: relative;
@@ -1016,7 +1031,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .ach-toast,
   .ach-toast.out,
-  .ach-icon.shine::after {
+  .ach-icon.shine::after,
+  .ach-icon.master {
     animation: none;
   }
 }
