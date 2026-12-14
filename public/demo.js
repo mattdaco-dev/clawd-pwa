@@ -48,6 +48,13 @@ export function createDemoModel() {
       const name = NAMES.find((n) => !used.has(n)) ?? `room-${nextId}`;
       sessions.push({ id: `d${nextId++}`, name, mode: 'auto', activity: 'type', offset: (sessions.length * 3) % MAIN_SCRIPT.length, subs: [], errorAt: null });
     },
+    // A /clear: a new session takes the place of this one, subagents gone.
+    clear(session) {
+      const old = session.id;
+      session.id = `d${nextId++}`;
+      Object.assign(session, { clearedFrom: old, clearedAt: Date.now(), subs: [] });
+      if (names.has(old)) names.set(session.id, names.get(old));
+    },
     removeSession(session) {
       sessions.splice(sessions.indexOf(session), 1);
     },
@@ -102,7 +109,7 @@ export function createDemoModel() {
             subs.push({ id: sub.id, type: sub.type, ...now, errorAt: sub.errorAt });
           }
           for (const sub of subs) sub.name = names.get(`${s.id}/${sub.id}`) ?? null;
-          return { id: s.id, name: names.get(s.id) ?? s.name, state: main.state, activity: main.activity, errorAt: s.errorAt, subagents: subs };
+          return { id: s.id, clearedFrom: s.clearedFrom, clearedAt: s.clearedAt, name: names.get(s.id) ?? s.name, state: main.state, activity: main.activity, errorAt: s.errorAt, subagents: subs };
         }),
       };
     },
@@ -192,6 +199,7 @@ export function createDemoBar(root, model, scene, settings) {
           <select data-field="mode">${options(MAIN_STATES, s.mode)}</select>
           ${s.mode === 'working' ? activity(s.activity, 'data-field="activity"') : ''}
           <button type="button" data-act="error" title="A tool fails">Error</button>
+          <button type="button" data-act="clear" title="/clear: a new conversation in the same folder">Clear</button>
           <button type="button" data-act="add-sub"${s.subs.length >= MAX_SUBS ? ' disabled' : ''}>+ subagent</button>
           <button type="button" data-act="remove" title="Close the session" aria-label="Close ${s.name}">×</button>
           ${s.subs.map((sub, k) => `
@@ -279,6 +287,7 @@ export function createDemoBar(root, model, scene, settings) {
     else {
       const { session, sub } = target(el);
       if (act === 'error') (sub ?? session).errorAt = Date.now();
+      else if (act === 'clear') model.clear(session);
       else if (act === 'add-sub') model.addSub(session);
       else if (act === 'remove' && sub) model.removeSub(session, sub);
       else if (act === 'remove') model.removeSession(session);

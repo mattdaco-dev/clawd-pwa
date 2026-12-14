@@ -396,7 +396,9 @@ class Critter {
       ctx.ellipse(x, y, 7.5 * this.scale, 1.6 * this.scale, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    const left = Math.round(this.x - CENTER * this.scale);
+    // Shaking its head while a /clear wipes its memory.
+    const shake = this.shakeUntil > now ? Math.round(Math.sin(now / 22) * 1.5) * this.scale : 0;
+    const left = Math.round(this.x - CENTER * this.scale) + shake;
     const palette = exit?.palette(now) ?? (this.entrance?.redEyes(now) ? RED_EYES : PALETTES[this.kind]);
     const paint = (sunk) => drawDressed(ctx, frame, left, y - FEET * this.scale + sunk, this.scale, palette, this.dir < 0, this.costume);
     if (exit) return exit.drawBody(ctx, now, paint);
@@ -409,6 +411,92 @@ class Critter {
     }
     paint((Math.round((1 - rise) * BURIED) - (rise === 1 ? this.lift(now) : 0)) * this.scale);
     if (rise < 1) ctx.restore();
+  }
+}
+
+// A /clear: the Clawd shakes its head while bits of code burst out of it and
+// fall away, fading, then a few sparkles: a fresh start. Times in ms.
+const WIPE = { burst: 750, sparkles: 700, end: 1700 };
+// 3x5 pixel glyphs, '#' a pixel.
+const CODE_BITS = [
+  ['.##', '.#.', '#..', '.#.', '.##'], // {
+  ['##.', '.#.', '..#', '.#.', '##.'], // }
+  ['...', '.#.', '...', '.#.', '#..'], // ;
+  ['..#', '.#.', '#..', '.#.', '..#'], // <
+  ['#..', '.#.', '..#', '.#.', '#..'], // >
+  ['..#', '..#', '.#.', '#..', '#..'], // /
+  ['...', '##.', '..#', '###', '###'], // a
+  ['.#.', '##.', '.#.', '.#.', '###'], // 1
+  ['###', '#.#', '#.#', '#.#', '###'], // 0
+  ['...', '#.#', '.#.', '#.#', '...'], // x
+];
+const CODE_COLORS = ['#3d3929', '#2f6fd6', '#8a3fc4', '#d6741e', '#2e9a4a', '#d62a1e'];
+const SPARKLE = ['.#.', '###', '.#.'];
+
+class MemoryWipe {
+  constructor(critter, now) {
+    this.critter = critter;
+    this.t0 = now;
+    this.over = false;
+    this.bits = [];
+    this.next = 0; // when the next bit bursts out
+    this.sparkles = Array.from({ length: 5 }, (_, i) => ({ angle: (i / 5) * Math.PI * 2 + Math.random(), at: WIPE.burst + i * 120 }));
+    critter.shakeUntil = now + WIPE.burst;
+  }
+
+  update(now) {
+    const t = now - this.t0;
+    const c = this.critter;
+    if (t > WIPE.end || c.dead || c.leaving) {
+      this.over = true;
+      return;
+    }
+    // Bits keep bursting out of its head while it shakes.
+    while (t < WIPE.burst && this.next <= t) {
+      this.next += 35;
+      const s = c.scale;
+      this.bits.push({
+        x: c.x + (Math.random() - 0.5) * 6 * s,
+        y: c.y - HEAD * s,
+        vx: (Math.random() - 0.5) * 0.12 * s,
+        vy: -(0.1 + Math.random() * 0.12) * s,
+        born: now,
+        glyph: pick(CODE_BITS),
+        color: pick(CODE_COLORS),
+      });
+    }
+  }
+
+  drawOver(ctx, now) {
+    const t = now - this.t0;
+    const c = this.critter;
+    const px = Math.max(1, c.scale - 1);
+    for (const b of this.bits) {
+      const age = now - b.born;
+      if (age > 900) continue;
+      const x = b.x + b.vx * age;
+      const y = b.y + b.vy * age + 0.00035 * c.scale * age * age;
+      ctx.globalAlpha = 1 - age / 900;
+      ctx.fillStyle = b.color;
+      b.glyph.forEach((row, gy) => {
+        for (let gx = 0; gx < row.length; gx++) if (row[gx] === '#') ctx.fillRect(Math.round(x) + gx * px, Math.round(y) + gy * px, px, px);
+      });
+    }
+    ctx.globalAlpha = 1;
+    // Then sparkles twinkle around its head: memory fresh and clean.
+    for (const s of this.sparkles) {
+      const age = t - s.at;
+      if (age < 0 || age > WIPE.sparkles) continue;
+      const k = Math.sin((age / WIPE.sparkles) * Math.PI);
+      const r = 11 * c.scale;
+      const x = Math.round(c.x + Math.cos(s.angle) * r);
+      const y = Math.round(c.y - (HEAD / 2) * c.scale + Math.sin(s.angle) * r * 0.7);
+      const size = Math.max(1, Math.round(k * c.scale));
+      ctx.fillStyle = k > 0.6 ? '#fff4c0' : '#ffd860';
+      SPARKLE.forEach((row, gy) => {
+        for (let gx = 0; gx < 3; gx++) if (row[gx] === '#') ctx.fillRect(x + (gx - 1) * size, y + (gy - 1) * size, size, size);
+      });
+    }
   }
 }
 
@@ -1842,6 +1930,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
   const critters = new Map();
   let duos = [];
   let entrances = [];
+  let wipes = []; // memories being wiped by a /clear
   const lastPairing = new Map(); // zone -> time of the last pairing attempt
   let snapshot = { sessions: [] };
   let connected = false;
@@ -1971,6 +2060,13 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
       // Rooms keep each session in its own zone; the shared office has a single one.
       const zone = office.zones[office.shared ? 0 : agent.zone];
       let critter = critters.get(agent.key);
+      // A /clear: the session that took over keeps the same Clawd, which wipes its memory.
+      if (!critter && agent.clearedFrom && critters.has(agent.clearedFrom)) {
+        critter = critters.get(agent.clearedFrom);
+        critters.delete(agent.clearedFrom);
+        critters.set(agent.key, critter);
+        if (Date.now() - (agent.clearedAt ?? 0) < 5000 && !calm()) wipes.push(new MemoryWipe(critter, now));
+      }
       if (!critter) {
         const scale = scaleFor(agent.kind, settings.px);
         const parent = agent.parent && critters.get(agent.parent);
@@ -1993,6 +2089,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
       critter.update(now, dt, agent, zone);
     }
 
+    for (const wipe of wipes) wipe.update(now);
+    wipes = wipes.filter((w) => !w.over);
     for (const entrance of entrances) entrance.update(now);
     entrances = entrances.filter((m) => !m.over);
     for (const duo of duos) duo.update(now);
@@ -2046,6 +2144,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     }
     for (const duo of duos) duo.drawOver(ctx, now);
     for (const ritual of rituals) ritual.drawOver(ctx, now);
+    for (const wipe of wipes) wipe.drawOver(ctx, now);
     if (!office.bare) cat.drawOver(ctx, now, dark);
 
     ctx.textAlign = 'center';

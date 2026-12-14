@@ -577,7 +577,23 @@ function sessionFor(p) {
     }
   }
   s.seenAt = Date.now();
+  if (p.cwd) s.lastCwd = p.cwd;
   return s;
+}
+
+// The session a /clear just started takes the place of the one it ended:
+// same name, folder and building site, same spot in the scene.
+const CLEAR_WAIT = 10_000;
+function cleared(p) {
+  const now = Date.now();
+  const old = [...sessions.values()].find((o) => o.clearing && now - o.clearing.at < CLEAR_WAIT && [o.clearing.cwd, o.lastCwd, o.dir].includes(p.cwd));
+  if (!old) return;
+  const { id, clearing, subagents, beforeCompact, ...kept } = old;
+  const next = { ...kept, id: p.session_id, state: 'idle', since: now, activity: null, tool: null, startedAt: now, bornAt: now, subagents: new Map(), clearedFrom: id, clearedAt: now, reaction: null, errorAt: null, lastError: null };
+  const order = [...sessions];
+  sessions.clear();
+  for (const [key, s] of order) sessions.set(key === id ? next.id : key, key === id ? next : s);
+  if (names[id]) rename(next.id, names[id]).catch(() => {});
 }
 
 function apply(p) {
@@ -586,9 +602,14 @@ function apply(p) {
   // Internal tool a subagent calls to hand its report back: not real work.
   if (p.tool_name === 'SubagentHandback') return;
   if (event === 'SessionEnd') {
-    sessions.delete(p.session_id);
+    // A /clear ends the session and starts a new one in the same folder: the
+    // old one waits for it a moment, so its Clawd stays and wipes its memory.
+    const old = sessions.get(p.session_id);
+    if (old && p.reason === 'clear') old.clearing = { at: Date.now(), cwd: p.cwd ?? null };
+    else sessions.delete(p.session_id);
     return;
   }
+  if (event === 'SessionStart' && p.source === 'clear' && !sessions.has(p.session_id)) cleared(p);
 
   const s = sessionFor(p);
   // Tool events fired inside a subagent should carry its agent_id; anything
@@ -736,6 +757,13 @@ setInterval(() => {
       const minutes = Math.floor(a.workMs / 60_000);
       a.workMs -= minutes * 60_000;
       gain(key, 'minutes', minutes);
+      changed = true;
+    }
+  }
+  // A /clear whose new session never came: the old one goes after all.
+  for (const [id, s] of sessions) {
+    if (s.clearing && now - s.clearing.at > CLEAR_WAIT) {
+      sessions.delete(id);
       changed = true;
     }
   }
