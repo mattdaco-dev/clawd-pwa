@@ -3,6 +3,7 @@ import { createDemoBar, createDemoModel } from './demo.js';
 import { createGallery } from './gallery.js';
 import { createLive } from './live.js';
 import { COUNTER_STYLES } from './counters.js';
+import { play, setSfx, unlockOn } from './sfx.js';
 
 // Scene settings are a per-viewer convenience; storage may be unavailable.
 const SETTINGS_KEY = 'clawd.settings';
@@ -17,6 +18,8 @@ if (!['on', 'off'].includes(settings.desk)) settings.desk = DEFAULT_SETTINGS.des
 if (!PIXEL_SIZES.includes(settings.px)) settings.px = DEFAULT_SETTINGS.px;
 if (!(settings.counters in COUNTER_STYLES)) settings.counters = DEFAULT_SETTINGS.counters;
 if (!['on', 'off'].includes(settings.sound)) settings.sound = DEFAULT_SETTINGS.sound;
+if (!['on', 'off'].includes(settings.sfx)) settings.sfx = DEFAULT_SETTINGS.sfx;
+setSfx(settings.sfx === 'on');
 const canNotify = 'Notification' in window && 'serviceWorker' in navigator;
 if (!canNotify || Notification.permission !== 'granted') settings.notify = 'off';
 document.querySelector('[data-notify]').hidden = !canNotify;
@@ -35,6 +38,7 @@ const menuButton = document.querySelector('.menu-button');
 const menu = document.getElementById('menu-nav');
 
 function setMenu(open) {
+  if (open === menu.hidden) play(open ? 'menuOpen' : 'menuClose');
   menu.hidden = !open;
   menuButton.setAttribute('aria-expanded', String(open));
 }
@@ -62,6 +66,7 @@ for (const input of menu.querySelectorAll('.setting input')) {
       if ((await Notification.requestPermission()) !== 'granted') return renderSettings();
     }
     settings = { ...settings, [input.name]: input.name === 'px' ? Number(input.value) : input.value };
+    setSfx(settings.sfx === 'on');
     if (input.name === 'decor') connect();
     live.setSettings(settings);
     demoBar.setSettings(settings);
@@ -119,6 +124,7 @@ detachButton.addEventListener('click', async () => {
   pip.document.title = 'Clawd';
   pip.document.body.classList.add('pip');
   pip.document.body.append(liveRoot);
+  unlockOn(pip);
   live.rehome();
   live.show();
   pip.addEventListener('pagehide', () => {

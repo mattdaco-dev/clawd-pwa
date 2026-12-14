@@ -25,6 +25,11 @@ install from Chrome. The hook doesn't slow your prompts down and costs no tokens
   a tool fails, celebrates a commit and reacts to green or red tests. During a context compaction,
   it feeds its notes to the shredder. After a `/clear`, it stays where it was while an eraser
   wipes the code out of its thought bubble.
+- **Pick a Clawd up**: drag it with the mouse and it kicks its legs, eyes cross; let go, it drops
+  to the floor and swears at you in a comic-book bubble.
+- **Little 8-bit sounds**: the menu, the trophies, the bubbles flying to the counters, picking a
+  Clawd up and dropping it, and what the Clawds do (commits, tests, errors, high fives, arrivals
+  and departures). Made on the spot, no audio files.
 - **Office life between tasks**: coffee at the counter (and a chat for two), passing a ball, sword
   fights, dancing by the radio, naps on a beanbag, a high five when a colleague finishes. A cat
   roams around, sleeps on the bookshelves and keeps company to whoever is waiting.
@@ -206,7 +211,7 @@ The round button at the top left opens the menu:
   lets you try everything: backdrop, layout, outside view, pixel size, time, weather, season,
   adding Clawds and subagents, forcing a state, tool errors, random picks.
 - **Gallery**: every animation, grouped by activity, plus what a Clawd does when you point at it,
-  click it or `/clear` its conversation.
+  click it, pick it up or `/clear` its conversation, and a board to listen to every sound.
 - **Detach Live**: the scene moves into a Picture-in-Picture window that stays
   on top of other windows and shrinks down to 240 px wide, handy to keep in a corner of the screen.
 
@@ -219,6 +224,8 @@ Menu settings are saved in the browser:
 - **Outside**: a different world each day, a fixed world, or none.
 - **Pixel size**: from 1 to 6.
 - **Counters**: the look of the day's counters.
+- **Interface sounds**: the little sounds of the interface and the Clawds (on by default; the
+  browser plays them once you have clicked in the page).
 - **Achievement sound**: an 8-bit jingle when an achievement pops (off by default).
 - **Notifications** when an agent is waiting.
 
