@@ -630,6 +630,30 @@ body {
   filter: drop-shadow(0 0 3px var(--glow));
 }
 
+.counter-tip {
+  position: absolute;
+  z-index: 1;
+  width: max-content;
+  max-width: 240px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgb(20 18 16 / 0.92);
+  color: #f0eee6;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: tip-in 120ms ease-out;
+}
+
+.counter-tip[hidden] {
+  display: none;
+}
+
+@keyframes tip-in {
+  from { opacity: 0; transform: translateY(-2px); }
+}
+
 /* Poked like a jelly: squashed, stretched, then settling. */
 .counter.poke {
   animation: jelly 520ms ease-out;

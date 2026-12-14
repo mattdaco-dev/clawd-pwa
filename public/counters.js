@@ -122,6 +122,12 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
   const row = doc.createElement('div');
   row.className = 'counter-row';
   bar.append(row);
+  // The browser's own tooltip takes a second to show: this one comes at once.
+  const tip = doc.createElement('div');
+  tip.className = 'counter-tip';
+  tip.setAttribute('role', 'tooltip');
+  tip.hidden = true;
+  bar.append(tip);
   const layer = doc.createElement('div');
   layer.className = 'bubbles';
   root.append(layer, bar);
@@ -130,7 +136,19 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
   for (const badge of BADGES) {
     const el = doc.createElement('div');
     el.className = `counter ${badge.id}`;
-    el.title = badge.title;
+    el.setAttribute('aria-label', badge.title);
+    el.addEventListener('pointerenter', () => {
+      tip.textContent = badge.title;
+      tip.hidden = false;
+      const barBox = bar.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      const left = box.left - barBox.left + box.width / 2 - tip.offsetWidth / 2;
+      tip.style.left = `${Math.round(Math.max(0, Math.min(left, barBox.width - tip.offsetWidth)))}px`;
+      tip.style.top = `${Math.round(box.bottom - barBox.top + 6)}px`;
+    });
+    el.addEventListener('pointerleave', () => {
+      tip.hidden = true;
+    });
     const [icon, number] = ['ic', 'num'].map((cls) => {
       const span = doc.createElement('span');
       span.className = cls;
