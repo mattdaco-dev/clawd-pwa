@@ -8,6 +8,7 @@ import { Cat } from './cat.js';
 import { worldOfDay } from './outdoors.js';
 import { createCounters } from './counters.js';
 import { createTrophies } from './trophies.js';
+import { ANIM_SOUNDS, play as playSound } from './sfx.js';
 
 // Subagents are drawn one pixel size smaller than their main agent (at 1, both are 1).
 const scaleFor = (kind, px) => (kind === 'main' ? px : Math.max(1, px - 1));
@@ -138,6 +139,8 @@ class Critter {
   }
 
   play(name, cycles = 1, locked = false) {
+    // Its voice: set by the live scene, none in the gallery.
+    if (ANIM_SOUNDS[name]) this.voice?.(ANIM_SOUNDS[name]);
     this.anim = name;
     this.t0 = performance.now();
     this.cycles = cycles;
@@ -387,6 +390,7 @@ class Critter {
 
   // A hop when the pointer comes over it, a jump when it is clicked.
   bounce(kind, now) {
+    this.voice?.(kind === 'click' ? 'boing' : 'hover');
     this.hop = { start: now, ...HOPS[kind] };
   }
 
@@ -398,6 +402,7 @@ class Critter {
     this.fall = null;
     this.hop = null;
     this.held = true;
+    this.voice?.('grab');
     this.play('struggle', Infinity, true);
   }
 
@@ -419,6 +424,7 @@ class Critter {
     const feet = this.y - this.airPx;
     const ms = clamp(Math.sqrt(Math.abs(to.y - feet)) * 28, 160, 650);
     this.fall = { start: now, ms, x0: this.x, y0: this.y, feet0: feet, to };
+    this.voice?.('fall');
     return ms;
   }
 
@@ -432,6 +438,7 @@ class Critter {
     this.fall = null;
     this.airPx = 0;
     this.away = false;
+    this.voice?.('thud');
     this.replan = true; // back to what it was doing once it has had its say
     this.play('grumble', 1, true);
   }
@@ -2235,6 +2242,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
           ? new Critter(agent.kind, scale, parent.x + (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 12) * scale, parent.y + (Math.random() - 0.5) * 24 * scale)
           : new Critter(agent.kind, scale, zone.x0 + Math.random() * (zone.x1 - zone.x0), (zone.y0 + zone.y1) / 2);
         critters.set(agent.key, critter);
+        critter.voice = voice;
         // A subagent hatches, or its main agent at hand calls it up through a portal.
         const way = agent.kind === 'sub' ? chooseWay(urlArrive, ARRIVALS) : 'puff';
         const called = way === 'summon' || way === 'portal';
@@ -2332,6 +2340,10 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     if (demo && now >= demoGainAt) {
       demoGainAt = now + 1500 + Math.random() * 3500;
       demoGain(agents.filter((a) => a.state === 'working'));
+    }
+    if (carried && now >= squeakAt) {
+      squeakAt = now + 220 + Math.random() * 380;
+      if (now - carried.t0 > 200) voice('squeak');
     }
     if (trophyButton.offsetWidth !== trophyWidth) {
       trophyWidth = trophyButton.offsetWidth;
@@ -2466,6 +2478,11 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
 
   // Press on a Clawd and move: it is picked up and follows the pointer until
   // let go. A press without moving stays a click.
+  // Sounds only from the scene on screen.
+  const voice = (name) => {
+    if (!root.hidden) playSound(name);
+  };
+  let squeakAt = 0; // when a Clawd in the hand squeaks next
   let press = null; // { critter, x, y } while the button is down over a Clawd
   let carried = null;
   let skipClick = false;

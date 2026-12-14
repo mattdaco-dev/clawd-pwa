@@ -355,6 +355,30 @@ body {
   font-size: 13px;
 }
 
+.cards.sounds {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+
+.card.sound {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  cursor: pointer;
+}
+
+.card.sound:hover {
+  border-color: var(--muted);
+}
+
+.card.sound:active {
+  transform: scale(0.97);
+}
+
+.card.sound h3 {
+  margin-top: 0;
+}
+
 .card .meta {
   margin-top: 4px;
   font-family: ui-monospace, monospace;

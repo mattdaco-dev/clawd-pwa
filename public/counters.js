@@ -2,6 +2,8 @@
 // from the Clawd that earned it; each one adds its share to the badge it
 // reaches and pokes it like a jelly.
 
+import { play } from './sfx.js';
+
 const WHITE = '#fff';
 const GREEN = '#58f858';
 const RED = '#ff6a5a';
@@ -339,6 +341,7 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
         if (!b.from) {
           b.from = spotOf(b.key) ?? { x: rootBox.width / 2, y: rootBox.height - 40 };
           b.el.hidden = false;
+          play('pop');
         }
         const box = badges[BADGE_OF[b.kind]].el.getBoundingClientRect();
         const to = { x: box.left - rootBox.left + box.width / 2, y: box.top - rootBox.top + box.height * 0.6 };
@@ -347,6 +350,7 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
           b.el.remove();
           inFlight[b.kind] -= b.n;
           poke(b.kind);
+          play('coin');
           landed = true;
           return false;
         }

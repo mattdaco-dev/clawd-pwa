@@ -1,6 +1,7 @@
 import { ANIMS, FRAME_H, FRAME_W, GROUPS } from './sprites.js';
 import { PALETTES, drawFrame, fitCanvas } from './render.js';
 import { MOMENTS, WAYS_IN, WAYS_OUT, momentPreview, ritualPreview } from './live.js';
+import { SOUNDS, play } from './sfx.js';
 
 const MAIN = 5;
 const SUB = 4;
@@ -84,6 +85,25 @@ export function createGallery(root) {
       card.insertAdjacentHTML('beforeend', `<h3>${label}</h3><p>${trigger}</p>`);
       grid.append(card);
       rituals.push({ ctx, draw: momentPreview(moment, SUB, stageWidth, stageHeight - PAD * 2) });
+    }
+    section.append(grid);
+    root.append(section);
+  }
+
+  // Every sound, to listen to one by one (even with the setting off).
+  {
+    const section = document.createElement('section');
+    section.className = 'group';
+    section.innerHTML = '<h2>Sounds</h2><p class="hint">Little 8-bit sounds for the interface and the Clawds, unless « Interface sounds » is off. Click to listen.</p>';
+    const grid = document.createElement('div');
+    grid.className = 'cards sounds';
+    for (const [name, [label, trigger]] of Object.entries(SOUNDS)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'card sound';
+      button.innerHTML = `<h3>${label}</h3><p>${trigger}</p>`;
+      button.addEventListener('click', () => play(name, { force: true }));
+      grid.append(button);
     }
     section.append(grid);
     root.append(section);

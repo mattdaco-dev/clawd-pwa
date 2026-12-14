@@ -3,6 +3,7 @@
 // first time, and a panel listing them all, by period.
 import { ACHIEVEMENTS, COUNTER_OF, PERIODS } from './achievements.js';
 import { celebrate, effectFor } from './celebrate.js';
+import { play } from './sfx.js';
 
 const FRESH = 15_000; // older unlocks are not popped (the page was closed meanwhile)
 const TOAST_FOR = 10_000;
@@ -241,6 +242,7 @@ export function createTrophies(root, { sound = false } = {}) {
   }
 
   function open(show) {
+    if (show === panel.hidden) play(show ? 'panelOpen' : 'panelClose');
     panel.hidden = !show;
     if (show) arrive();
     panelKey = '';
@@ -253,6 +255,7 @@ export function createTrophies(root, { sound = false } = {}) {
     if (e.target.closest('.close')) return open(false);
     const t = e.target.closest('[data-tab]');
     if (t) {
+      if (t.dataset.tab !== tab) play('tab');
       tab = t.dataset.tab;
       arrive();
       renderPanel();
