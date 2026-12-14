@@ -397,7 +397,7 @@ class Critter {
       ctx.fill();
     }
     // Shaking its head while a /clear wipes its memory.
-    const shake = this.shakeUntil > now ? Math.round(Math.sin(now / 22) * 1.5) * this.scale : 0;
+    const shake = this.shakeUntil > now && now >= (this.shakeFrom ?? 0) ? Math.round(Math.sin(now / 22) * 1.5) * this.scale : 0;
     const left = Math.round(this.x - CENTER * this.scale) + shake;
     const palette = exit?.palette(now) ?? (this.entrance?.redEyes(now) ? RED_EYES : PALETTES[this.kind]);
     const paint = (sunk) => drawDressed(ctx, frame, left, y - FEET * this.scale + sunk, this.scale, palette, this.dir < 0, this.costume);
@@ -414,88 +414,76 @@ class Critter {
   }
 }
 
-// A /clear: the Clawd shakes its head while bits of code burst out of it and
-// fall away, fading, then a few sparkles: a fresh start. Times in ms.
-const WIPE = { burst: 750, sparkles: 700, end: 1700 };
-// 3x5 pixel glyphs, '#' a pixel.
-const CODE_BITS = [
-  ['.##', '.#.', '#..', '.#.', '.##'], // {
-  ['##.', '.#.', '..#', '.#.', '##.'], // }
-  ['...', '.#.', '...', '.#.', '#..'], // ;
-  ['..#', '.#.', '#..', '.#.', '..#'], // <
-  ['#..', '.#.', '..#', '.#.', '#..'], // >
-  ['..#', '..#', '.#.', '#..', '#..'], // /
-  ['...', '##.', '..#', '###', '###'], // a
-  ['.#.', '##.', '.#.', '.#.', '###'], // 1
-  ['###', '#.#', '#.#', '#.#', '###'], // 0
-  ['...', '#.#', '.#.', '#.#', '...'], // x
-];
-const CODE_COLORS = ['#3d3929', '#2f6fd6', '#8a3fc4', '#d6741e', '#2e9a4a', '#d62a1e'];
-const SPARKLE = ['.#.', '###', '.#.'];
+// A /clear: a thought bubble full of code lines appears over the Clawd, an
+// eraser sweeps across it while the Clawd shakes its head, then the empty
+// bubble shrinks away. Times in ms; sizes in sprite pixels.
+const WIPE = { grow: 200, sweep: 450, erased: 1100, end: 1450 };
+const BUBBLE_W = 22;
+const BUBBLE_H = 12;
+// The code in the bubble: per line, its indent and the length of its words.
+const THOUGHTS = [[0, [5, 3, 6]], [3, [4, 7]], [3, [6, 2, 4]]];
+const INK = { outline: '#3d3929', fill: '#ffffff', code: '#a8a49a', key: '#7a8fd6', eraser: '#f4a0a8', eraserDark: '#b85c68', band: '#5c7ad6' };
 
 class MemoryWipe {
   constructor(critter, now) {
     this.critter = critter;
     this.t0 = now;
     this.over = false;
-    this.bits = [];
-    this.next = 0; // when the next bit bursts out
-    this.sparkles = Array.from({ length: 5 }, (_, i) => ({ angle: (i / 5) * Math.PI * 2 + Math.random(), at: WIPE.burst + i * 120 }));
-    critter.shakeUntil = now + WIPE.burst;
+    critter.shakeUntil = now + WIPE.erased;
+    critter.shakeFrom = now + WIPE.sweep;
   }
 
   update(now) {
-    const t = now - this.t0;
     const c = this.critter;
-    if (t > WIPE.end || c.dead || c.leaving) {
-      this.over = true;
-      return;
-    }
-    // Bits keep bursting out of its head while it shakes.
-    while (t < WIPE.burst && this.next <= t) {
-      this.next += 35;
-      const s = c.scale;
-      this.bits.push({
-        x: c.x + (Math.random() - 0.5) * 6 * s,
-        y: c.y - HEAD * s,
-        vx: (Math.random() - 0.5) * 0.12 * s,
-        vy: -(0.1 + Math.random() * 0.12) * s,
-        born: now,
-        glyph: pick(CODE_BITS),
-        color: pick(CODE_COLORS),
-      });
-    }
+    if (now - this.t0 > WIPE.end || c.dead || c.leaving) this.over = true;
   }
 
   drawOver(ctx, now) {
     const t = now - this.t0;
     const c = this.critter;
-    const px = Math.max(1, c.scale - 1);
-    for (const b of this.bits) {
-      const age = now - b.born;
-      if (age > 900) continue;
-      const x = b.x + b.vx * age;
-      const y = b.y + b.vy * age + 0.00035 * c.scale * age * age;
-      ctx.globalAlpha = 1 - age / 900;
-      ctx.fillStyle = b.color;
-      b.glyph.forEach((row, gy) => {
-        for (let gx = 0; gx < row.length; gx++) if (row[gx] === '#') ctx.fillRect(Math.round(x) + gx * px, Math.round(y) + gy * px, px, px);
+    const u = c.scale;
+    // Grows in, holds, shrinks away once erased.
+    const k = t < WIPE.grow ? t / WIPE.grow : t > WIPE.erased ? Math.max(0, 1 - (t - WIPE.erased) / (WIPE.end - WIPE.erased)) : 1;
+    if (k <= 0) return;
+    const w = Math.max(4, Math.round(BUBBLE_W * k));
+    const h = Math.max(3, Math.round(BUBBLE_H * k));
+    const cx = Math.round(c.x);
+    const bottom = Math.round(c.y - (HEAD + 6) * u);
+    const left = cx - Math.round((w * u) / 2);
+    const top = bottom - h * u;
+    const box = (x, y, bw, bh, color) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, bw * u, bh * u);
+    };
+    // Two small bubbles lead from the head up to the big one.
+    box(cx + 2 * u, bottom + 2 * u, 2, 2, INK.outline);
+    box(cx + 4 * u, bottom + 4 * u, 1, 1, INK.outline);
+    // The bubble: a rounded box, dark outline, white inside.
+    box(left + u, top, w - 2, h, INK.outline);
+    box(left, top + u, w, h - 2, INK.outline);
+    box(left + u, top + u, w - 2, h - 2, INK.fill);
+    if (k < 1) return;
+    // The eraser's column, from the left edge to the right one.
+    const p = Math.min(1, Math.max(0, (t - WIPE.sweep) / (WIPE.erased - WIPE.sweep - 100)));
+    const eraseX = left + u + Math.round(p * (w - 2) * u);
+    THOUGHTS.forEach(([indent, words], row) => {
+      let x = left + (3 + indent) * u;
+      const y = top + (3 + row * 3) * u;
+      words.forEach((len, i) => {
+        for (let j = 0; j < len; j++) {
+          const px = x + j * u;
+          if (px >= eraseX && px < left + (w - 2) * u) box(px, y, 1, 1, i === 0 && row === 0 ? INK.key : INK.code);
+        }
+        x += (len + 1) * u;
       });
-    }
-    ctx.globalAlpha = 1;
-    // Then sparkles twinkle around its head: memory fresh and clean.
-    for (const s of this.sparkles) {
-      const age = t - s.at;
-      if (age < 0 || age > WIPE.sparkles) continue;
-      const k = Math.sin((age / WIPE.sparkles) * Math.PI);
-      const r = 11 * c.scale;
-      const x = Math.round(c.x + Math.cos(s.angle) * r);
-      const y = Math.round(c.y - (HEAD / 2) * c.scale + Math.sin(s.angle) * r * 0.7);
-      const size = Math.max(1, Math.round(k * c.scale));
-      ctx.fillStyle = k > 0.6 ? '#fff4c0' : '#ffd860';
-      SPARKLE.forEach((row, gy) => {
-        for (let gx = 0; gx < 3; gx++) if (row[gx] === '#') ctx.fillRect(x + (gx - 1) * size, y + (gy - 1) * size, size, size);
-      });
+    });
+    // The eraser itself while it sweeps, slightly tilted, bobbing on the lines.
+    if (t >= WIPE.sweep && p < 1) {
+      const ex = eraseX - 2 * u;
+      const ey = top + (2 + Math.round(Math.abs(Math.sin(t / 45)) * 2)) * u;
+      box(ex, ey, 4, 6, INK.eraserDark);
+      box(ex, ey, 4, 4, INK.eraser);
+      box(ex, ey + 4 * u, 4, 1, INK.band);
     }
   }
 }
@@ -1872,7 +1860,7 @@ export const WAYS_OUT = {
 export const MOMENTS = {
   hover: ['Hops when the pointer comes over it', 'mouse over'],
   click: ['Jumps when clicked, its card opening', 'click'],
-  clear: ['Shakes its memory out, bits of code flying, then sparkles', '/clear: the new conversation keeps the same Clawd'],
+  clear: ['Erases its thoughts: an eraser wipes the code out of its bubble', '/clear: the new conversation keeps the same Clawd'],
 };
 
 // One moment, played over and over on a small stage: a main agent and a subagent.
