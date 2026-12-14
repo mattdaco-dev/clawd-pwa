@@ -6,6 +6,8 @@ import { currentWeather } from './weather.js';
 import { HARD_HATS, costumeFor, drawDressed } from './costumes.js';
 import { Cat } from './cat.js';
 import { worldOfDay } from './outdoors.js';
+import { createCounters } from './counters.js';
+import { createTrophies } from './trophies.js';
 
 // Subagents are drawn one pixel size smaller than their main agent (at 1, both are 1).
 const scaleFor = (kind, px) => (kind === 'main' ? px : Math.max(1, px - 1));
@@ -1813,6 +1815,10 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
   const canvas = root.querySelector('canvas');
   const status = root.querySelector('.status');
   const card = root.querySelector('.agent-card');
+  const counters = createCounters(root, settings.counters);
+  const trophies = createTrophies(root, { sound: settings.sound === 'on' });
+  let demoTrophyAt = performance.now() + 6000; // when the demo pops its next made-up achievement
+  let demoGainAt = 0; // when the demo makes up its next gain
 
   const critters = new Map();
   let duos = [];
@@ -2041,8 +2047,45 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
       ctx.fillText('No active Claude Code session', width / 2, viewHeight / 2);
     }
 
+    if (demo && now >= demoGainAt) {
+      demoGainAt = now + 1500 + Math.random() * 3500;
+      demoGain(agents.filter((a) => a.state === 'working'));
+    }
+    counters.frame(now, spotOf);
+    if (demo && now >= demoTrophyAt) {
+      demoTrophyAt = now + 20_000 + Math.random() * 20_000;
+      trophies.demoPop();
+    }
+
     updateCard(now);
     schedule();
+  }
+
+  // In the demo, a working Clawd now and then earns something for one of the counters.
+  function demoGain(working) {
+    if (!working.length) return;
+    const { key } = pick(working);
+    const r = Math.random();
+    if (r < 0.45) counters.gain(key, 'added', 1 + Math.floor(Math.random() ** 2 * 80));
+    else if (r < 0.75) counters.gain(key, 'removed', 1 + Math.floor(Math.random() ** 2 * 40));
+    else if (r < 0.82) counters.gain(key, 'commits', 1);
+    else if (r < 0.86) {
+      counters.gain(key, 'commits', 1);
+      counters.gain(key, 'fixes', 1);
+    } else if (r < 0.9) counters.gain(key, Math.random() < 0.75 ? 'testsGreen' : 'testsRed', 1);
+    else if (r < 0.93) counters.gain(key, 'files', 1);
+    else if (r < 0.96) counters.gain(key, 'minutes', 1);
+    else if (r < 0.98) counters.gain(key, 'subagents', 1);
+    else counters.gain(key, 'web', 1);
+  }
+
+  // Where a Clawd's head is, in the root's coordinates: where its bubbles start.
+  function spotOf(key) {
+    const c = critters.get(key);
+    if (!c || c.leaving || c.dead) return null;
+    const box = canvas.getBoundingClientRect();
+    const rootBox = root.getBoundingClientRect();
+    return { x: box.left - rootBox.left + c.x, y: box.top - rootBox.top + c.y - HEAD * c.scale };
   }
 
   // Frames come from the window the scene lives in: the app's, or the floating
@@ -2194,6 +2237,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     },
     setSnapshot(next) {
       snapshot = next;
+      counters.sync(next.stats, next.gains);
+      trophies.sync(next.achievements);
       renderStatus();
     },
     setConnected(value) {
@@ -2202,6 +2247,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     },
     setSettings(next) {
       settings = next;
+      counters.setStyle(settings.counters);
+      trophies.setSound(settings.sound === 'on');
     },
     setView(next) {
       view = { ...view, ...next };
