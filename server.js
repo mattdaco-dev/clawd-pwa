@@ -612,6 +612,12 @@ function apply(p) {
   if (event === 'SessionStart' && p.source === 'clear' && !sessions.has(p.session_id)) cleared(p);
 
   const s = sessionFor(p);
+  // A subagent started before the server (re)started is unknown: its
+  // SubagentStart is gone, so it comes back on its next event, uncounted.
+  if (p.agent_id && !s.subagents.has(p.agent_id) && event !== 'SubagentStart' && event !== 'SubagentStop') {
+    s.subagents.set(p.agent_id, { id: p.agent_id, type: p.agent_type ?? 'agent', startedAt: Date.now() });
+    set(s.subagents.get(p.agent_id), 'working', 'think');
+  }
   // Tool events fired inside a subagent should carry its agent_id; anything
   // else is attributed to the main agent.
   const agent = (p.agent_id && s.subagents.get(p.agent_id)) || s;
