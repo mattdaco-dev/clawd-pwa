@@ -107,16 +107,16 @@ function paintText(canvas, segments, { ink = WHITE, shadow = 'rgb(0 0 0 / 0.45)'
 
 const smooth = (p) => p * p * (3 - 2 * p);
 
-// The bubbles are energy shots in 16-bit style: an oval, outlined, shaded
+// The bubbles are energy shots in 16-bit style: round, outlined, shaded
 // from its color to a white-hot core. o outline, m color, l light, w core.
 const SHOTS = {
-  s: [[' oooo ', 'omwlmo', 'omllmo', ' oooo ']],
-  m: [['  oooo  ', ' ommmmo ', 'omlwwlmo', 'omllllmo', ' ommmmo ', '  oooo  ']],
-  l: [['   oooo   ', ' oommmmoo ', 'omllwwllmo', 'omlwwwwlmo', 'omllwwllmo', ' oommmmoo ', '   oooo   ']],
+  s: [[' oooo ', 'ommmmo', 'omwlmo', 'omllmo', 'ommmmo', ' oooo ']],
+  m: [['  oooo  ', ' ommmmo ', 'omllllmo', 'omlwwlmo', 'omlwwlmo', 'omllllmo', ' ommmmo ', '  oooo  ']],
+  l: [['   oooo   ', '  ommmmo  ', ' omllllmo ', 'omllwwllmo', 'omlwwwwlmo', 'omlwwwwlmo', 'omllwwllmo', ' omllllmo ', '  ommmmo  ', '   oooo   ']],
   // Charged: bigger, its core flickering between two frames.
   xl: [
-    ['    oooo    ', '  oommmmoo  ', ' omllllllmo ', 'omllwwwwllmo', 'omllwwwwllmo', ' omllllllmo ', '  oommmmoo  ', '    oooo    '],
-    ['    oooo    ', '  oommmmoo  ', ' omlwwwwlmo ', 'omlwwwwwwlmo', 'omlwwwwwwlmo', ' omlwwwwlmo ', '  oommmmoo  ', '    oooo    '],
+    ['    oooo    ', '  oommmmoo  ', ' ommllllmmo ', ' omllllllmo ', 'omllwwwwllmo', 'omllwwwwllmo', 'omllwwwwllmo', 'omllwwwwllmo', ' omllllllmo ', ' ommllllmmo ', '  oommmmoo  ', '    oooo    '],
+    ['    oooo    ', '  oommmmoo  ', ' ommllllmmo ', ' omlwwwwlmo ', 'omlwwwwwwlmo', 'omlwwwwwwlmo', 'omlwwwwwwlmo', 'omlwwwwwwlmo', ' omlwwwwlmo ', ' ommllllmmo ', '  oommmmoo  ', '    oooo    '],
   ],
 };
 // Per kind: outline (the saturated color), body, light, core.
