@@ -79,6 +79,10 @@ const CHAT_MS = [1800, 3000]; // how long one of them speaks
 const HEAD = 10; // sprite pixels from the feet to the top of the head
 // Hops a Clawd makes under the pointer: height in sprite pixels, length in ms.
 const HOPS = { hover: { height: 2, ms: 260 }, click: { height: 6, ms: 420 } };
+// Picked up with the mouse: held this many sprite pixels above the floor, so
+// that it drops a little when let go, then swears for a while.
+const HELD_AIR = 8;
+const RANT_MS = 2200;
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const REACTION_TTL = 10_000; // a commit or a test run seen later than that is old news
 
@@ -95,6 +99,17 @@ const SAYINGS = [
   ['.L..L..', '..L..L.', 'BBBBB..', 'BBBBB.B', '.BBB...'],
 ];
 const BUBBLE = ['.KKKKKKKKK.', ...Array(7).fill('KWWWWWWWWWK'), '.KKKKKKKKK.'];
+// What a dropped Clawd says, comic-book style: 5x5 symbols standing for swear words.
+const GRAWLIX = [
+  ['.K.K.', 'KKKKK', '.K.K.', 'KKKKK', '.K.K.'],
+  ['.KKK.', 'K.K.K', 'K.KKK', 'K....', '.KKK.'],
+  ['.KKKK', 'K.K..', '.KKK.', '..K.K', 'KKKK.'],
+  ['KK..K', 'KK.K.', '..K..', '.K.KK', 'K..KK'],
+  ['..R..', '..R..', '..R..', '.....', '..R..'],
+  ['.KKK.', 'K.K.K', 'KKKKK', '.KKK.', '.K.K.'],
+  ['...R.', '..R..', '.RRR.', '..R..', '.R...'],
+  ['.NNN.', 'N...N', 'N.N.N', 'N..N.', '.NN..'],
+];
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
@@ -180,6 +195,9 @@ class Critter {
 
   leave(way = this.kind === 'sub' ? chooseWay(urlExit, EXITS) : 'puff') {
     if (this.leaving) return;
+    this.held = null;
+    this.fall = null;
+    this.airPx = 0;
     this.entrance?.end();
     this.delivering = null;
     this.leaving = true;
@@ -192,6 +210,9 @@ class Critter {
   }
 
   update(now, dt, agent, zone) {
+    // In the hand, or falling from it: nothing else until it lands.
+    if (this.held) return;
+    if (this.fall) return this.falling(now);
     // Back from a game over the edge of its zone, it walks home rather than jump there.
     if (!this.away) {
       const bounds = this.duo?.area ?? zone;
@@ -369,6 +390,52 @@ class Critter {
     this.hop = { start: now, ...HOPS[kind] };
   }
 
+  // Picked up by the scruff: drops whatever it was doing and struggles.
+  grab() {
+    this.duo?.quit(this);
+    this.release();
+    this.target = null;
+    this.fall = null;
+    this.hop = null;
+    this.held = true;
+    this.play('struggle', Infinity, true);
+  }
+
+  // Follows the pointer, which pinches the top of its head; x, y stay the spot
+  // on the floor right under it, HELD_AIR sprite pixels below its feet.
+  carry(x, y) {
+    if (Math.abs(x - this.x) > 3 * this.scale) this.dir = x > this.x ? 1 : -1;
+    this.x = x;
+    this.y = y + (HEAD + HELD_AIR) * this.scale;
+    this.airPx = HELD_AIR * this.scale;
+  }
+
+  // Let go: falls, with gravity, to the nearest spot of its zone.
+  drop(now, zone) {
+    if (!this.held) return 0;
+    this.held = null;
+    const half = HALF_BODY * this.scale;
+    const to = { x: clamp(this.x, zone.x0 + half, zone.x1 - half), y: clamp(this.y, zone.y0, zone.y1) };
+    const feet = this.y - this.airPx;
+    const ms = clamp(Math.sqrt(Math.abs(to.y - feet)) * 28, 160, 650);
+    this.fall = { start: now, ms, x0: this.x, y0: this.y, feet0: feet, to };
+    return ms;
+  }
+
+  falling(now) {
+    const { start, ms, x0, y0, feet0, to } = this.fall;
+    const p = clamp((now - start) / ms, 0, 1);
+    this.x = x0 + (to.x - x0) * p;
+    this.y = y0 + (to.y - y0) * p;
+    this.airPx = this.y - (feet0 + (to.y - feet0) * p * p);
+    if (p < 1) return;
+    this.fall = null;
+    this.airPx = 0;
+    this.away = false;
+    this.replan = true; // back to what it was doing once it has had its say
+    this.play('grumble', 1, true);
+  }
+
   // How high it is off the floor, in sprite pixels.
   lift(now) {
     if (!this.hop) return 0;
@@ -409,8 +476,59 @@ class Critter {
       ctx.rect(x - FRAME_W * this.scale, y - FRAME_H * this.scale, 2 * FRAME_W * this.scale, FRAME_H * this.scale);
       ctx.clip();
     }
-    paint((Math.round((1 - rise) * BURIED) - (rise === 1 ? this.lift(now) : 0)) * this.scale);
+    paint((Math.round((1 - rise) * BURIED) - (rise === 1 ? this.lift(now) : 0)) * this.scale - Math.round(this.airPx ?? 0));
     if (rise < 1) ctx.restore();
+  }
+}
+
+// A dropped Clawd swears at you once it has landed: a speech bubble of
+// comic-book symbols, shuffled every few hundred ms, shaking at first.
+const RANT_W = 23;
+const RANT_BUBBLE = ['.' + 'K'.repeat(RANT_W - 2) + '.', ...Array(7).fill('K' + 'W'.repeat(RANT_W - 2) + 'K'), '.' + 'K'.repeat(RANT_W - 2) + '.'];
+
+class Rant {
+  constructor(critter, start) {
+    this.critter = critter;
+    this.start = start;
+    this.over = false;
+    this.words = [];
+    this.wordsAt = -Infinity;
+  }
+
+  update(now) {
+    const c = this.critter;
+    if (now - this.start > RANT_MS || c.held || c.leaving || c.dead) this.over = true;
+  }
+
+  drawOver(ctx, now) {
+    if (now < this.start) return;
+    const c = this.critter;
+    const s = c.scale;
+    if (now - this.wordsAt > 320) {
+      this.wordsAt = now;
+      const last = this.words;
+      const fresh = GRAWLIX.filter((g) => !last.includes(g));
+      this.words = Array.from({ length: 3 }, () => fresh.splice(Math.floor(Math.random() * fresh.length), 1)[0]);
+    }
+    const shake = now - this.start < 700 ? Math.round(Math.sin(now / 30)) * s : 0;
+    const left = Math.round(c.x + c.dir * 4 * s - (RANT_W / 2) * s) + shake;
+    const top = Math.round(c.y - (HEAD + 4 + RANT_BUBBLE.length) * s);
+    const ink = PALETTES.main;
+    const cell = (i, j, key) => {
+      ctx.fillStyle = ink[key];
+      ctx.fillRect(left + i * s, top + j * s, s, s);
+    };
+    const stampAt = (rows, x, y) => rows.forEach((row, j) => [...row].forEach((k, i) => k !== '.' && cell(x + i, y + j, k)));
+    stampAt(RANT_BUBBLE, 0, 0);
+    this.words.forEach((g, k) => stampAt(g, 3 + k * 6, 2));
+    // Tail pointing down at its mouth, on its side of the bubble.
+    const tx = Math.round(RANT_W / 2 - c.dir * 4);
+    const h = RANT_BUBBLE.length;
+    cell(tx, h - 1, 'W');
+    cell(tx - 1, h, 'K');
+    cell(tx, h, 'W');
+    cell(tx + 1, h, 'K');
+    cell(tx - c.dir, h + 1, 'K');
   }
 }
 
@@ -681,6 +799,8 @@ class Summon {
     if (this.t0 === null) {
       // A main agent that just appeared finishes its own entrance first.
       if (summoner.anim === 'arrive' && !summoner.finished(now)) return;
+      // Nor while in your hand, falling from it, or swearing about it.
+      if (summoner.held || summoner.fall || (summoner.anim === 'grumble' && !summoner.finished(now))) return;
       this.t0 = now;
       summoner.duo?.quit(summoner);
       summoner.release();
@@ -1861,6 +1981,7 @@ export const MOMENTS = {
   hover: ['Hops when the pointer comes over it', 'mouse over'],
   click: ['Jumps when clicked, its card opening', 'click'],
   clear: ['Erases its thoughts: an eraser wipes the code out of its bubble', '/clear: the new conversation keeps the same Clawd'],
+  grab: ['Struggles when picked up, then drops and swears at you', 'drag and drop'],
 };
 
 // One moment, played over and over on a small stage: a main agent and a subagent.
@@ -1873,13 +1994,28 @@ export function momentPreview(moment, px, width, floor) {
   }
   let wipes = [];
   let next = 0;
+  let dropAt = Infinity;
   return function draw(ctx, now) {
     if (now >= next) {
-      next = now + (moment === 'clear' ? 2600 : 1400);
+      next = now + (moment === 'clear' ? 2600 : moment === 'grab' ? 4600 : 1400);
       for (const c of clawds) {
         if (moment === 'clear') wipes.push(new MemoryWipe(c, now));
+        else if (moment === 'grab') c.grab();
         else c.bounce(moment, now);
       }
+      if (moment === 'grab') dropAt = now + 1300;
+    }
+    for (const c of clawds.filter((c) => c.held)) {
+      // Held still, swaying a little in the hand.
+      c.carry(c.zone.x0 + (c.kind === 'main' ? 0.28 : 0.72) * (c.zone.x1 - c.zone.x0) + Math.round(Math.sin(now / 180) * 2) * c.scale, floor - (HEAD + HELD_AIR) * c.scale);
+    }
+    if (now >= dropAt) {
+      dropAt = Infinity;
+      for (const c of clawds) wipes.push(new Rant(c, now + c.drop(now, zone)));
+    }
+    for (const c of clawds) {
+      if (c.fall) c.falling(now);
+      else if (!c.held && c.locked && c.finished(now)) c.play('breathe', Infinity);
     }
     for (const w of wipes) w.update(now);
     wipes = wipes.filter((w) => !w.over);
@@ -1952,6 +2088,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
   let duos = [];
   let entrances = [];
   let wipes = []; // memories being wiped by a /clear
+  let rants = []; // dropped Clawds swearing at you
   const lastPairing = new Map(); // zone -> time of the last pairing attempt
   let snapshot = { sessions: [] };
   let connected = false;
@@ -2112,6 +2249,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
 
     for (const wipe of wipes) wipe.update(now);
     wipes = wipes.filter((w) => !w.over);
+    for (const rant of rants) rant.update(now);
+    rants = rants.filter((r) => !r.over);
     for (const entrance of entrances) entrance.update(now);
     entrances = entrances.filter((m) => !m.over);
     for (const duo of duos) duo.update(now);
@@ -2166,6 +2305,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     for (const duo of duos) duo.drawOver(ctx, now);
     for (const ritual of rituals) ritual.drawOver(ctx, now);
     for (const wipe of wipes) wipe.drawOver(ctx, now);
+    for (const rant of rants) rant.drawOver(ctx, now);
     if (!office.bare) cat.drawOver(ctx, now, dark);
 
     ctx.textAlign = 'center';
@@ -2317,7 +2457,60 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     card.style.top = `${Math.round(top)}px`;
   }
 
+  // Press on a Clawd and move: it is picked up and follows the pointer until
+  // let go. A press without moving stays a click.
+  let press = null; // { critter, x, y } while the button is down over a Clawd
+  let carried = null;
+  let skipClick = false;
+  const pointIn = (e) => [clamp(e.offsetX, 0, width), clamp(e.offsetY, 0, height)];
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    skipClick = false;
+    const [x, y] = pointIn(e);
+    const critter = critterAt(x, y) ?? critterAt(x, y, true);
+    if (!critter) return;
+    press = { critter, x, y };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!press) return;
+    const [x, y] = pointIn(e);
+    // Its session ended while in the hand: it leaves from there.
+    if (carried?.leaving) {
+      carried = null;
+      canvas.style.cursor = '';
+      return;
+    }
+    if (!carried) {
+      if (Math.hypot(x - press.x, y - press.y) < 5 || press.critter.leaving || press.critter.dead || press.critter.entrance || press.critter.summoning) return;
+      carried = press.critter;
+      carried.grab();
+      rants = rants.filter((r) => r.critter !== carried);
+      canvas.style.cursor = 'grabbing';
+    }
+    carried.carry(x, y);
+  });
+  const letGo = (e) => {
+    if (!press) return;
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    press = null;
+    if (!carried) return;
+    const now = performance.now();
+    const ms = carried.drop(now, carried.zone ?? office.zones[0]);
+    rants.push(new Rant(carried, now + ms));
+    carried = null;
+    skipClick = true;
+    canvas.style.cursor = '';
+  };
+  canvas.addEventListener('pointerup', letGo);
+  canvas.addEventListener('pointercancel', letGo);
+
   canvas.addEventListener('click', (e) => {
+    // The end of a drag, not a click.
+    if (skipClick) {
+      skipClick = false;
+      return;
+    }
     const [x, y] = [e.offsetX, e.offsetY];
     if (!office?.bare && cat.hit(x, y)) return cat.pet(performance.now());
     const critter = critterAt(x, y);
@@ -2333,6 +2526,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
   });
   let hovered = null; // the Clawd under the pointer: it hops once when the pointer arrives
   canvas.addEventListener('mousemove', (e) => {
+    if (carried) return;
     const [x, y] = [e.offsetX, e.offsetY];
     const critter = critterAt(x, y, true);
     if (critter !== hovered) {

@@ -82,6 +82,8 @@ const EYES = {
   wide: [[6, 1], [6, 2], [6, 3], [12, 1], [12, 2], [12, 3]],
   closed: [[5, 3], [6, 3], [7, 3], [11, 3], [12, 3], [13, 3]],
   happy: [[5, 3], [6, 2], [7, 3], [11, 3], [12, 2], [13, 3]],
+  // Brows slanting down to the middle: cross.
+  angry: [[5, 1], [6, 2], [6, 3], [13, 1], [12, 2], [12, 3]],
 };
 
 function arms(p, left, right) {
@@ -988,6 +990,38 @@ export const ANIMS = {
       clawd(f, { dy: i % 2 ? -1 : 0, eyes: 'wide', left: i % 2 ? 'high' : 'out', right: i % 2 ? 'out' : 'high', legs: i % 2 ? 'tapL' : 'tapR' });
     }),
   },
+  // Picked up by the scruff with the mouse: kicks its legs, waves its arms.
+  struggle: {
+    label: 'Struggles',
+    fps: 10,
+    loop: true,
+    frames: frames(4, (f, i) => {
+      clawd(f, {
+        dx: [0, 1, 0, -1][i],
+        eyes: 'angry',
+        left: ['high', 'out', 'low', 'out'][i],
+        right: ['low', 'out', 'high', 'out'][i],
+        legs: ['walkA', 'tapR', 'walkB', 'tapL'][i],
+      });
+    }),
+  },
+  // Dropped: stamps its feet and shakes its fist at you.
+  grumble: {
+    label: 'Grumbles',
+    fps: 7,
+    loop: false,
+    frames: frames(14, (f, i) => {
+      const stomp = i < 6;
+      clawd(f, {
+        dy: i === 0 ? 1 : 0,
+        dx: stomp ? [0, 1, 0, -1][i % 4] : 0,
+        eyes: 'angry',
+        left: stomp ? 'press' : 'low',
+        right: i >= 6 && i <= 11 ? (i % 2 ? 'high' : 'mid') : 'press',
+        legs: stomp ? (i % 2 ? 'tapL' : 'tapR') : 'stand',
+      });
+    }),
+  },
   // The main agent sends its subagent back, a hand raised.
   dismiss: {
     label: 'Dismisses a subagent',
@@ -1116,6 +1150,8 @@ export const GROUPS = [
       ['high-five', 'Stop after some work, with an idle Clawd nearby'],
       ['handoff', 'SubagentStop: the subagent rejoins its main agent'],
       ['oops', 'PostToolUseFailure: a tool failed (not a cancellation)'],
+      ['struggle', 'Picked up with the mouse: kicks and waves until dropped'],
+      ['grumble', 'Dropped: lands, stamps its feet and swears at you'],
       ['commit', 'Bash: successful git commit'],
       ['tests-green', 'Bash: successful test command (npm test, vitest, pytest…)'],
       ['tests-red', 'Bash: failing test command'],
