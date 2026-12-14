@@ -2054,18 +2054,22 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     schedule();
   }
 
-  // In the demo, a working Clawd now and then writes lines, deletes some or commits.
+  // In the demo, a working Clawd now and then earns something for one of the counters.
   function demoGain(working) {
     if (!working.length) return;
     const { key } = pick(working);
     const r = Math.random();
     if (r < 0.45) counters.gain(key, 'added', 1 + Math.floor(Math.random() ** 2 * 80));
     else if (r < 0.75) counters.gain(key, 'removed', 1 + Math.floor(Math.random() ** 2 * 40));
-    else if (r < 0.9) counters.gain(key, 'commits', 1);
-    else {
+    else if (r < 0.82) counters.gain(key, 'commits', 1);
+    else if (r < 0.86) {
       counters.gain(key, 'commits', 1);
       counters.gain(key, 'fixes', 1);
-    }
+    } else if (r < 0.9) counters.gain(key, Math.random() < 0.75 ? 'testsGreen' : 'testsRed', 1);
+    else if (r < 0.93) counters.gain(key, 'files', 1);
+    else if (r < 0.96) counters.gain(key, 'minutes', 1);
+    else if (r < 0.98) counters.gain(key, 'subagents', 1);
+    else counters.gain(key, 'web', 1);
   }
 
   // Where a Clawd's head is, in the root's coordinates: where its bubbles start.

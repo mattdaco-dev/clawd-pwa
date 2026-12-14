@@ -1,13 +1,23 @@
-// The day's counters at the top of the scene: lines added, lines removed, bugs
-// fixed, commits. Every gain sends bubbles up from the Clawd that earned it;
-// each one adds its share to the badge it reaches and pokes it like a jelly.
+// The day's counters at the top of the scene. Every gain sends bubbles up
+// from the Clawd that earned it; each one adds its share to the badge it
+// reaches and pokes it like a jelly.
 
-const KINDS = [
-  { kind: 'added', icon: 'plus', title: 'Lines added today' },
-  { kind: 'removed', icon: 'minus', title: 'Lines removed today' },
-  { kind: 'fixes', icon: 'bug', title: 'Bugs fixed today' },
-  { kind: 'commits', icon: 'commit', title: 'Commits today' },
+const WHITE = '#fff';
+const clock = (minutes) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+// Each badge shows one or more counts (kinds), as segments of glyphs and colors.
+const BADGES = [
+  { id: 'added', title: 'Lines added today', text: (v) => [['plus', WHITE], [v.added]] },
+  { id: 'removed', title: 'Lines removed today', text: (v) => [['minus', WHITE], [v.removed]] },
+  { id: 'fixes', title: 'Bugs fixed today', text: (v) => [['bug', WHITE], [v.fixes]] },
+  { id: 'commits', title: 'Commits today', text: (v) => [['commit', WHITE], [v.commits]] },
+  { id: 'tests', kinds: ['testsGreen', 'testsRed'], title: 'Test runs today: green, red', text: (v) => [['check', '#58f858'], [v.testsGreen], ['space'], ['cross', '#ff6a5a'], [v.testsRed]] },
+  { id: 'files', title: 'Files edited today', text: (v) => [['page', WHITE], [v.files]] },
+  { id: 'minutes', title: 'Working time today, every agent together (h:mm)', text: (v) => [['clock', WHITE], [clock(v.minutes)]] },
+  { id: 'subagents', title: 'Subagents called today', text: (v) => [['clawd', WHITE], [v.subagents]] },
+  { id: 'web', title: 'Web pages and searches today', text: (v) => [['globe', WHITE], [v.web]] },
 ];
+const KINDS = BADGES.flatMap((b) => b.kinds ?? [b.id]);
+const BADGE_OF = Object.fromEntries(BADGES.flatMap((b) => (b.kinds ?? [b.id]).map((k) => [k, b.id])));
 const FRESH = 8000; // older gains only show in the totals, without bubbles
 const MAX_BUBBLES = 6;
 const STAGGER = 140; // ms between two bubbles of one gain
@@ -28,11 +38,29 @@ const GLYPHS = {
   minus: ['      ', '      ', '      ', '######', '      ', '      ', '      '],
   bug: ['  #   #  ', '   ###   ', '## ### ##', '  ## ##  ', '### # ###', '  ## ##  ', '   # #   '],
   commit: ['         ', '   ###   ', '  #   #  ', '###   ###', '  #   #  ', '   ###   ', '         '],
+  check: ['      #', '     ##', '#   ## ', '## ##  ', ' ###   ', '  #    ', '       '],
+  cross: ['##   ##', ' ## ## ', '  ###  ', '  ###  ', ' ## ## ', '##   ##', '       '],
+  page: ['####  ', '#  ## ', '#   ##', '#    #', '#    #', '#    #', '######'],
+  clock: [' ##### ', '#  #  #', '#  #  #', '#  ## #', '#     #', '#     #', ' ##### '],
+  clawd: ['         ', ' ####### ', ' # ### # ', '#########', ' ####### ', ' # # # # ', '         '],
+  globe: ['  ###  ', ' # # # ', '#  #  #', '#######', '#  #  #', ' # # # ', '  ###  '],
+  ':': ['  ', '##', '##', '  ', '##', '##', '  '],
+  space: ['  ', '  ', '  ', '  ', '  ', '  ', '  '],
 };
 const GLYPH_H = 7;
 const DOT = 2; // css px per font pixel
 
-function paintText(canvas, glyphs) {
+// Segments: [glyph, color] for one glyph, [value] for a number in white.
+function paintText(canvas, segments) {
+  const glyphs = [];
+  const colors = [];
+  for (const [what, color = WHITE] of segments) {
+    const list = typeof what === 'number' || /^[\d:]+$/.test(what) ? [...String(what)] : [what];
+    for (const g of list) {
+      glyphs.push(g);
+      colors.push(color);
+    }
+  }
   const dpr = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
   const widths = glyphs.map((g) => GLYPHS[g][0].length);
   const w = widths.reduce((a, b) => a + b, 0) + (glyphs.length - 1) + 1; // a gap between glyphs, room for the shadow
@@ -43,10 +71,10 @@ function paintText(canvas, glyphs) {
   canvas.height = Math.round(h * DOT * dpr);
   const ctx = canvas.getContext('2d');
   ctx.setTransform(DOT * dpr, 0, 0, DOT * dpr, 0, 0);
-  for (const [color, off] of [['rgb(0 0 0 / 0.45)', 1], ['#fff', 0]]) {
-    ctx.fillStyle = color;
+  for (const [shadow, off] of [[true, 1], [false, 0]]) {
     let x = 0;
     glyphs.forEach((g, i) => {
+      ctx.fillStyle = shadow ? 'rgb(0 0 0 / 0.45)' : colors[i];
       GLYPHS[g].forEach((row, y) => {
         for (let dx = 0; dx < row.length; dx++) if (row[dx] === '#') ctx.fillRect(x + dx + off, y + off, 1, 1);
       });
@@ -74,33 +102,36 @@ export function createCounters(root) {
   root.append(layer, bar);
 
   const badges = {};
-  for (const { kind, icon, title } of KINDS) {
+  for (const { id, title, text } of BADGES) {
     const el = doc.createElement('div');
-    el.className = `counter ${kind}`;
+    el.className = `counter ${id}`;
     el.title = title;
     const canvas = doc.createElement('canvas');
     el.append(canvas);
     bar.append(el);
-    badges[kind] = { el, canvas, icon, shown: null };
+    badges[id] = { el, canvas, text, shown: null };
   }
 
-  const totals = { added: 0, removed: 0, fixes: 0, commits: 0 };
-  const inFlight = { added: 0, removed: 0, fixes: 0, commits: 0 };
+  const zeros = () => Object.fromEntries(KINDS.map((k) => [k, 0]));
+  const totals = zeros();
+  const inFlight = zeros();
   let bubbles = [];
   let day = null;
   let lastGain = null; // the newest gain already handled; null before the first snapshot
 
   function render() {
-    for (const [kind, b] of Object.entries(badges)) {
-      const value = Math.max(0, totals[kind] - inFlight[kind]);
-      if (value === b.shown) continue;
-      b.shown = value;
-      paintText(b.canvas, [b.icon, ...String(value)]);
+    const values = Object.fromEntries(KINDS.map((k) => [k, Math.max(0, totals[k] - inFlight[k])]));
+    for (const b of Object.values(badges)) {
+      const segments = b.text(values);
+      const key = JSON.stringify(segments);
+      if (key === b.shown) continue;
+      b.shown = key;
+      paintText(b.canvas, segments);
     }
   }
 
   function poke(kind) {
-    const el = badges[kind].el;
+    const el = badges[BADGE_OF[kind]].el;
     el.classList.remove('poke');
     void el.offsetWidth; // restarts the animation
     el.classList.add('poke');
@@ -140,7 +171,7 @@ export function createCounters(root) {
       const visible = !root.hidden && doc.visibilityState === 'visible';
       for (const g of gains) {
         if (lastGain === null || g.id <= lastGain) continue;
-        if (visible && now - g.at < FRESH) launch(g.key, g.kind, g.n);
+        if (visible && now - g.at < FRESH && g.kind in totals) launch(g.key, g.kind, g.n);
       }
       lastGain = Math.max(lastGain ?? 0, ...gains.map((g) => g.id));
       for (const kind of Object.keys(totals)) totals[kind] = stats[kind] ?? 0;
@@ -167,7 +198,7 @@ export function createCounters(root) {
           b.from = spotOf(b.key) ?? { x: rootBox.width / 2, y: rootBox.height - 40 };
           b.el.hidden = false;
         }
-        const box = badges[b.kind].el.getBoundingClientRect();
+        const box = badges[BADGE_OF[b.kind]].el.getBoundingClientRect();
         const to = { x: box.left - rootBox.left + box.width / 2, y: box.top - rootBox.top + box.height * 0.6 };
         const p = Math.min(1, (now - b.start) / b.duration);
         if (p >= 1) {

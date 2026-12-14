@@ -30,6 +30,7 @@ const COMMIT_LINE = /^\[[^\]\n]+\] (.*)$/gm;
 // A commit that fixes a bug: Conventional Commits' fix type, or a plain "Fix ...".
 const FIX = /^(?:fix|bugfix|hotfix)\b/i;
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write']);
+const FILE_TOOLS = new Set([...EDIT_TOOLS, 'NotebookEdit']);
 const SESSION_TTL = 6 * 3600_000;
 const SUBAGENT_TTL = 30 * 60_000;
 
@@ -82,11 +83,18 @@ const LANGS = {
 const STATS_FILE = join(ROOT, 'data', 'stats.json');
 const GAIN_TTL = 20_000;
 const today = () => new Date().toLocaleDateString('sv'); // YYYY-MM-DD, local time
-const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0 });
+const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0, testsGreen: 0, testsRed: 0, files: 0, minutes: 0, subagents: 0, web: 0 });
+// The files edited today, to count each one once. Kept on disk, never sent.
+let paths = new Set();
+const WORK_GAP = 15 * 60_000; // working with no event for longer: a lost session, not work
 let stats = emptyStats();
 try {
   const saved = JSON.parse(await readFile(STATS_FILE, 'utf8'));
-  if (saved.day === stats.day) stats = { ...stats, ...saved };
+  if (saved.day === stats.day) {
+    const { paths: saved_paths = [], ...counts } = saved;
+    stats = { ...stats, ...counts };
+    paths = new Set(saved_paths);
+  }
 } catch {}
 let gains = [];
 let gainId = Date.now(); // keeps growing across restarts, so a PWA never mistakes an old gain for a new one
@@ -96,7 +104,7 @@ function saveStats() {
     statsSaving = null;
     try {
       await mkdir(dirname(STATS_FILE), { recursive: true });
-      await writeFile(STATS_FILE, JSON.stringify(stats));
+      await writeFile(STATS_FILE, JSON.stringify({ ...stats, paths: [...paths] }));
     } catch {}
   }, 1000);
 }
@@ -104,6 +112,7 @@ function saveStats() {
 function rollDay() {
   if (stats.day === today()) return false;
   stats = emptyStats();
+  paths = new Set();
   gains = [];
   saveStats();
   return true;
@@ -157,7 +166,18 @@ function commitsOf(p) {
   return { commits: 1, fixes: FIX.test(message) ? 1 : 0 };
 }
 
-function count(p, key) {
+function count(p, key, failed) {
+  const reaction = reactionTo(p, failed);
+  if (reaction === 'tests-green') gain(key, 'testsGreen', 1);
+  if (reaction === 'tests-red') gain(key, 'testsRed', 1);
+  if (failed) return;
+  if (WEB_TOOLS.has(p.tool_name)) gain(key, 'web', 1);
+  const path = FILE_TOOLS.has(p.tool_name) && (p.tool_input?.file_path ?? p.tool_input?.notebook_path);
+  if (path && !paths.has(path)) {
+    rollDay();
+    paths.add(path);
+    gain(key, 'files', 1);
+  }
   if (EDIT_TOOLS.has(p.tool_name)) {
     const { added, removed } = editedLines(p);
     gain(key, 'added', added);
@@ -365,7 +385,7 @@ function apply(p) {
       else if (failed && !p.is_interrupt) agent.errorAt = Date.now();
       if (failed && !p.is_interrupt) agent.lastError = { tool: p.tool_name ?? null, at: Date.now() };
       if (agent.state === 'waiting') set(agent, 'working', activityFor(p.tool_name), p.tool_name);
-      if (!failed) count(p, agent === s ? s.id : `${s.id}/${agent.id}`);
+      if (!p.is_interrupt) count(p, agent === s ? s.id : `${s.id}/${agent.id}`, failed);
       siteStep(s);
       // A new folder may just have appeared: the site grows with the project.
       if (Date.now() - (s.scannedAt ?? 0) > RESCAN_EVERY && /^(Write|Edit|MultiEdit|NotebookEdit|Bash)$/.test(p.tool_name ?? '')) rescan(s);
@@ -387,6 +407,7 @@ function apply(p) {
       if (WAIT_NOTIFICATIONS.has(p.notification_type)) set(s, 'waiting', 'bubble');
       break;
     case 'SubagentStart':
+      gain(s.id, 'subagents', 1);
       s.subagents.set(p.agent_id, { id: p.agent_id, type: p.agent_type ?? 'agent', startedAt: Date.now() });
       set(s.subagents.get(p.agent_id), 'working', 'think');
       break;
@@ -428,6 +449,28 @@ setInterval(() => {
 setInterval(() => {
   for (const res of clients) res.write(': ping\n\n');
 }, 25_000);
+
+// Working time, every agent together: each minute an agent spends working
+// counts once it is done, as a bubble of its own.
+let workCheck = Date.now();
+setInterval(() => {
+  const now = Date.now();
+  const dt = now - workCheck;
+  workCheck = now;
+  let changed = false;
+  for (const s of sessions.values()) {
+    for (const [key, a] of [[s.id, s], ...[...s.subagents.values()].map((sub) => [`${s.id}/${sub.id}`, sub])]) {
+      if (a.state !== 'working' || now - a.seenAt > WORK_GAP) continue;
+      a.workMs = (a.workMs ?? 0) + dt;
+      if (a.workMs < 60_000) continue;
+      const minutes = Math.floor(a.workMs / 60_000);
+      a.workMs -= minutes * 60_000;
+      gain(key, 'minutes', minutes);
+      changed = true;
+    }
+  }
+  if (changed) broadcast();
+}, 5000);
 
 // Midnight: the counters go back to zero even with no agent at work.
 setInterval(() => {

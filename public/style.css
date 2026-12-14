@@ -516,6 +516,11 @@ body {
 .counter.removed { --c: #d82800; --edge: #881400; }
 .counter.fixes { --c: #d800cc; --edge: #6c0064; }
 .counter.commits { --c: #0058f8; --edge: #0000a8; }
+.counter.tests { --c: #3c3c3c; --edge: #0c0c0c; }
+.counter.files { --c: #c88800; --edge: #6c4400; }
+.counter.minutes { --c: #008888; --edge: #003c3c; }
+.counter.subagents { --c: #6844fc; --edge: #2800a8; }
+.counter.web { --c: #c84c0c; --edge: #6c2000; }
 
 /* Poked like a jelly: squashed, stretched, then settling. */
 .counter.poke {
@@ -559,6 +564,12 @@ body {
 .bubble.removed { --c: #d82800; }
 .bubble.fixes { --c: #d800cc; }
 .bubble.commits { --c: #0058f8; }
+.bubble.testsGreen { --c: #38c838; }
+.bubble.testsRed { --c: #ff4c3c; }
+.bubble.files { --c: #e8a000; }
+.bubble.minutes { --c: #00a8a8; }
+.bubble.subagents { --c: #6844fc; }
+.bubble.web { --c: #e45c10; }
 
 @media (prefers-reduced-motion: reduce) {
   .counter.poke {
