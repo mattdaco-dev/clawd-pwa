@@ -35,6 +35,11 @@ install from Chrome. The hook doesn't slow your prompts down and costs no tokens
 - **What needs you**: the tab title and the app icon badge count the agents waiting for input.
   Optionally, a system notification when an agent starts waiting while the PWA is in the
   background.
+- **The day's counters**: lines added and removed, bugs fixed, commits, test runs, files edited,
+  working time, subagents and web pages, fed live by energy shots that fly from the Clawd that
+  earned them (see [Counters and achievements](#counters-and-achievements)).
+- **Achievements**, as in a retro game: 119 tiers over the day, week, month, year and all time,
+  plus secret ones, popping at the top right when you unlock them.
 
 From there, a lot can be customized: full office, outside view, pixel size, season… (see
 [Usage](#usage)).
@@ -42,6 +47,49 @@ From there, a lot can be customized: full office, outside view, pixel size, seas
 ![The full office in autumn: two rooms decorated for Halloween in a village, a Clawd dressed as a ghost having a coffee](docs/decor.png)
 
 Clicking a Clawd opens its card: folder, state, current tool, since when, subagents, last error.
+
+## Counters and achievements
+
+![The office with the day's counters at the top, green energy shots flying from a Clawd to its counter, and an achievement toast at the top right](docs/counters.png)
+
+The counters at the top add up what every agent did today, and go back to zero at midnight:
+
+| Counter | What makes it go up |
+| --- | --- |
+| Lines added, lines removed | The patch of each `Edit`, `MultiEdit` and `Write` |
+| Bugs fixed | Commits whose message starts with `fix` |
+| Commits | Each commit in the output of a `git commit` |
+| Test runs, green and red | A test command (`npm test`, `vitest`, `pytest`, `go test`…) that passes or fails |
+| Files | Each file edited for the first time of the day |
+| Working time | Every minute an agent spends working, all agents together |
+| Subagents | Each subagent called |
+| Web | Each `WebFetch` or `WebSearch` |
+
+Each time a counter moves, energy shots leave the Clawd that earned it, sway up to the counter
+and poke it like a jelly. Their color follows the counter; their size what they carry (a charged
+shot for a fix, a big one for a commit). Hover a counter for what it counts. The menu offers
+seven looks for the counters: separate HUD (the default), HUD band, NES, dialog box, capsule,
+arcade button and neon.
+
+<img src="docs/achievements.png" width="420" align="right" alt="The achievements panel: tabs by period, then one line per achievement with its tier pips, its next goal and a progress bar">
+
+The trophy button at the top right counts the achievements unlocked and opens them all, by
+period: day, week, month, year, all time and secret. Most come in tiers, from bronze to diamond
+(Wall of Text I to V, from 500 to 10,000 lines in a day); the others are moments (a commit after
+midnight, red tests turned green within five minutes, a refactor that shrinks the code…). Secret
+ones show as "???" until you get them. An achievement unlocks once for good and then counts the
+days, weeks or months you earn it again. The first time, a toast slides in under the trophy
+button, with an 8-bit jingle if you turn the achievement sound on in the menu.
+
+Each finished day is kept in `data/stats-history.json`, for the week, month and year totals (and
+for charts later). If the server missed part of the day (it was off, or you just installed it),
+count the day again from Claude Code's own transcripts:
+
+```sh
+node scripts/backfill-today.mjs        # --dry to see what it found first
+```
+
+<br clear="right">
 
 ## How it works
 
@@ -80,7 +128,11 @@ the hooks send them.
 
 Nothing about your sessions. The server only listens on `127.0.0.1`, and the payloads (which
 contain your prompts and tool inputs in plain text) are never written to disk, unless you turn on
-the debug log (`CLAWD_LOG=1`, see below). The only outside request is for the weather: the PWA
+the debug log (`CLAWD_LOG=1`, see below). What it keeps, in `data/` (ignored by git): the names
+you give to Clawds, the building sites, the day's counters and their history, which includes the
+paths of the files edited each day, and the achievements. `scripts/backfill-today.mjs` reads the
+transcripts in `~/.claude/projects` on your machine and sends what it counts to the local server
+only. The only outside request is for the weather: the PWA
 queries [Open-Meteo](https://open-meteo.com) (no key needed) every 30 minutes with the coordinates
 set in `public/weather.js`.
 
@@ -159,6 +211,8 @@ Menu settings are saved in the browser:
   shared open space where everyone shares the desks.
 - **Outside**: a different world each day, a fixed world, or none.
 - **Pixel size**: from 1 to 6.
+- **Counters**: the look of the day's counters.
+- **Achievement sound**: an 8-bit jingle when an achievement pops (off by default).
 - **Notifications** when an agent is waiting.
 
 ### URL parameters
@@ -187,9 +241,10 @@ prompts in plain text.
 | File | Role |
 | --- | --- |
 | `hooks/clawd-hook.sh` | The hook: forwards the payload to the server, in the background. |
-| `server.js` | Turns events into a state per agent and streams it over SSE. Also serves the PWA. |
+| `server.js` | Turns events into a state per agent and streams it over SSE; counts the day and unlocks achievements. Also serves the PWA. |
 | `scripts/install-hooks.py` | Adds or removes the hook in `~/.claude/settings.json`. |
 | `scripts/install-service.py` | Installs or removes the launchd service (macOS). |
+| `scripts/backfill-today.mjs` | Counts the day again from the Claude Code transcripts. |
 | `public/app.js` | Menu, settings, views, notifications, Picture-in-Picture window. |
 | `public/live.js` | The scene: Clawd behavior, multiplayer games, agent card. |
 | `public/sprites.js` | Every Clawd animation, as pixel grids. |
@@ -198,6 +253,9 @@ prompts in plain text.
 | `public/seasons.js`, `public/costumes.js` | Seasonal decorations, holidays and costumes. |
 | `public/sun.js`, `public/weather.js` | Sunrise and sunset, weather. |
 | `public/cat.js` | The cat. |
+| `public/counters.js` | The day's counters and their energy shots. |
+| `public/achievements.js` | Every achievement and its tiers, shared by the server and the PWA. |
+| `public/trophies.js` | The trophy button, the achievement toasts and the panel. |
 | `public/demo.js` | The Demo's made-up sessions and its settings bar. |
 
 ## Credits

@@ -482,6 +482,12 @@ body {
   position: relative;
 }
 
+/* The scene is measured, so the counters can move on narrow ones. */
+.scene {
+  container-type: inline-size;
+}
+
+
 .counters {
   position: absolute;
   top: 12px;
@@ -1012,5 +1018,23 @@ body {
   .ach-toast.out,
   .ach-icon.shine::after {
     animation: none;
+  }
+}
+
+/* Narrow: under the menu and trophy buttons rather than squeezed between them. */
+@container (max-width: 760px) {
+  .counters {
+    top: 56px;
+    left: 8px;
+    right: 8px;
+  }
+
+  .counter-row {
+    gap: 4px;
+  }
+
+  .toast-stack,
+  .ach-panel {
+    top: 92px;
   }
 }
