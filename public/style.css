@@ -475,3 +475,93 @@ body {
   font: inherit;
   cursor: pointer;
 }
+
+/* The day's counters, NES style, and the bubbles that feed them. */
+.scene {
+  position: relative;
+}
+
+.counters {
+  position: absolute;
+  top: 12px;
+  left: 56px;
+  right: 56px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.counter {
+  --c: #00a844;
+  --edge: #005c1c;
+  display: grid;
+  place-items: center;
+  min-height: 28px;
+  padding: 5px 8px 4px;
+  border: 2px solid var(--edge);
+  border-radius: 3px;
+  background: var(--c);
+  box-shadow: inset -2px -2px 0 rgb(0 0 0 / 0.22), inset 2px 2px 0 rgb(255 255 255 / 0.25), 0 2px 0 var(--edge);
+  pointer-events: auto;
+}
+
+.counter canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.counter.removed { --c: #d82800; --edge: #881400; }
+.counter.fixes { --c: #d800cc; --edge: #6c0064; }
+.counter.commits { --c: #0058f8; --edge: #0000a8; }
+
+/* Poked like a jelly: squashed, stretched, then settling. */
+.counter.poke {
+  animation: jelly 520ms ease-out;
+}
+
+@keyframes jelly {
+  0% { transform: scale(1, 1); }
+  18% { transform: scale(1.32, 0.78); }
+  36% { transform: scale(0.86, 1.18); }
+  54% { transform: scale(1.12, 0.92); }
+  72% { transform: scale(0.96, 1.04); }
+  100% { transform: scale(1, 1); }
+}
+
+.bubbles {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.bubble {
+  --c: #00a844;
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 1px solid color-mix(in srgb, var(--c) 80%, white);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 30%, rgb(255 255 255 / 0.95) 0 16%, transparent 22%),
+    radial-gradient(circle, color-mix(in srgb, var(--c) 18%, transparent) 50%, color-mix(in srgb, var(--c) 70%, transparent) 100%);
+  will-change: transform;
+}
+
+.bubble[hidden] {
+  display: none;
+}
+
+.bubble.removed { --c: #d82800; }
+.bubble.fixes { --c: #d800cc; }
+.bubble.commits { --c: #0058f8; }
+
+@media (prefers-reduced-motion: reduce) {
+  .counter.poke {
+    animation: none;
+  }
+}

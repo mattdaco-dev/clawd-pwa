@@ -25,6 +25,11 @@ const WAIT_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog']);
 // Bash commands worth a reaction: a commit, a test run (green or red).
 const COMMIT = /\bgit(?:\s+-[cC]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*\s+commit\b/;
 const TESTS = /\b(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test|jest|vitest|pytest|mocha|playwright\s+test|go\s+test|cargo\s+test|phpunit|rspec|mvn\s+(?:\S+\s+)*test|gradlew?\s+test|node\s+--test|ng\s+test)\b/;
+// A commit's own line in git's output: "[branch 1a2b3c4] message".
+const COMMIT_LINE = /^\[[^\]\n]+\] (.*)$/gm;
+// A commit that fixes a bug: Conventional Commits' fix type, or a plain "Fix ...".
+const FIX = /^(?:fix|bugfix|hotfix)\b/i;
+const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write']);
 const SESSION_TTL = 6 * 3600_000;
 const SUBAGENT_TTL = 30 * 60_000;
 
@@ -69,6 +74,102 @@ const LANGS = {
   java: 'jvm', kt: 'jvm', scala: 'jvm', rb: 'ruby', php: 'php', swift: 'swift', cs: 'jvm',
   md: 'doc', html: 'js', css: 'js',
 };
+// The day's counters, every agent together: lines added and removed by the
+// edit tools, commits and bug fixes. Kept on disk so they last the day, back
+// to zero on the first event or check of a new day. Each increase is also
+// kept a few seconds as a gain, so the PWA can send a bubble from the Clawd
+// that earned it.
+const STATS_FILE = join(ROOT, 'data', 'stats.json');
+const GAIN_TTL = 20_000;
+const today = () => new Date().toLocaleDateString('sv'); // YYYY-MM-DD, local time
+const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0 });
+let stats = emptyStats();
+try {
+  const saved = JSON.parse(await readFile(STATS_FILE, 'utf8'));
+  if (saved.day === stats.day) stats = { ...stats, ...saved };
+} catch {}
+let gains = [];
+let gainId = Date.now(); // keeps growing across restarts, so a PWA never mistakes an old gain for a new one
+let statsSaving = null;
+function saveStats() {
+  statsSaving ??= setTimeout(async () => {
+    statsSaving = null;
+    try {
+      await mkdir(dirname(STATS_FILE), { recursive: true });
+      await writeFile(STATS_FILE, JSON.stringify(stats));
+    } catch {}
+  }, 1000);
+}
+// True when the day changed and the counters went back to zero.
+function rollDay() {
+  if (stats.day === today()) return false;
+  stats = emptyStats();
+  gains = [];
+  saveStats();
+  return true;
+}
+function gain(key, kind, n) {
+  if (!(n > 0)) return;
+  rollDay();
+  stats[kind] += n;
+  const now = Date.now();
+  gains = gains.filter((g) => now - g.at < GAIN_TTL);
+  gains.push({ id: ++gainId, key, kind, n, at: now });
+  saveStats();
+}
+
+const lineCount = (text) => (text ? String(text).replace(/\n$/, '').split('\n').length : 0);
+
+// Lines an edit tool added and removed: from the patch Claude Code reports,
+// else from the tool's input.
+function editedLines(p) {
+  const r = p.tool_response ?? {};
+  const input = p.tool_input ?? {};
+  const patch = Array.isArray(r.structuredPatch) ? r.structuredPatch : [];
+  let added = 0;
+  let removed = 0;
+  for (const hunk of patch) {
+    for (const line of hunk.lines ?? []) {
+      if (line.startsWith('+')) added++;
+      else if (line.startsWith('-')) removed++;
+    }
+  }
+  if (added || removed) return { added, removed };
+  if (p.tool_name === 'Write') return { added: r.type === 'update' ? 0 : lineCount(input.content), removed: 0 };
+  const edits = p.tool_name === 'MultiEdit' ? input.edits ?? [] : [input];
+  for (const e of edits) {
+    added += lineCount(e.new_string);
+    removed += lineCount(e.old_string);
+  }
+  return { added, removed };
+}
+
+// Commits a successful git command made, and how many of them fix a bug: from
+// git's output, else from the command itself.
+function commitsOf(p) {
+  const command = String(p.tool_input?.command ?? '');
+  if (!COMMIT.test(command)) return null;
+  const r = p.tool_response;
+  const out = typeof r === 'string' ? r : `${r?.stdout ?? ''}`;
+  const messages = [...out.matchAll(COMMIT_LINE)].map((m) => m[1]);
+  if (messages.length) return { commits: messages.length, fixes: messages.filter((m) => FIX.test(m)).length };
+  const message = command.match(/(?:-m|--message)[=\s]+(?:\$\(cat <<'?"?EOF'?"?\s*)?["']?\s*([^"'\n]*)/)?.[1] ?? '';
+  return { commits: 1, fixes: FIX.test(message) ? 1 : 0 };
+}
+
+function count(p, key) {
+  if (EDIT_TOOLS.has(p.tool_name)) {
+    const { added, removed } = editedLines(p);
+    gain(key, 'added', added);
+    gain(key, 'removed', removed);
+  } else if (p.tool_name === 'Bash') {
+    const made = commitsOf(p);
+    if (!made) return;
+    gain(key, 'commits', made.commits);
+    gain(key, 'fixes', made.fixes);
+  }
+}
+
 let siteSteps = {};
 try {
   siteSteps = JSON.parse(await readFile(SITE_FILE, 'utf8'));
@@ -264,6 +365,7 @@ function apply(p) {
       else if (failed && !p.is_interrupt) agent.errorAt = Date.now();
       if (failed && !p.is_interrupt) agent.lastError = { tool: p.tool_name ?? null, at: Date.now() };
       if (agent.state === 'waiting') set(agent, 'working', activityFor(p.tool_name), p.tool_name);
+      if (!failed) count(p, agent === s ? s.id : `${s.id}/${agent.id}`);
       siteStep(s);
       // A new folder may just have appeared: the site grows with the project.
       if (Date.now() - (s.scannedAt ?? 0) > RESCAN_EVERY && /^(Write|Edit|MultiEdit|NotebookEdit|Bash)$/.test(p.tool_name ?? '')) rescan(s);
@@ -296,6 +398,8 @@ function apply(p) {
 
 function snapshot() {
   return {
+    stats,
+    gains,
     sessions: [...sessions.values()].map(({ subagents, beforeCompact, plan, stepAt, pause, scannedAt, ...s }) => ({
       ...s,
       name: names[s.id] ?? s.name,
@@ -324,6 +428,11 @@ setInterval(() => {
 setInterval(() => {
   for (const res of clients) res.write(': ping\n\n');
 }, 25_000);
+
+// Midnight: the counters go back to zero even with no agent at work.
+setInterval(() => {
+  if (rollDay()) broadcast();
+}, 60_000);
 
 // The minimum pace of the building sites, between two tool calls.
 setInterval(() => {

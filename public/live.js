@@ -6,6 +6,7 @@ import { currentWeather } from './weather.js';
 import { HARD_HATS, costumeFor, drawDressed } from './costumes.js';
 import { Cat } from './cat.js';
 import { worldOfDay } from './outdoors.js';
+import { createCounters } from './counters.js';
 
 // Subagents are drawn one pixel size smaller than their main agent (at 1, both are 1).
 const scaleFor = (kind, px) => (kind === 'main' ? px : Math.max(1, px - 1));
@@ -1813,6 +1814,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
   const canvas = root.querySelector('canvas');
   const status = root.querySelector('.status');
   const card = root.querySelector('.agent-card');
+  const counters = createCounters(root);
+  let demoGainAt = 0; // when the demo makes up its next gain
 
   const critters = new Map();
   let duos = [];
@@ -2041,8 +2044,37 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
       ctx.fillText('No active Claude Code session', width / 2, viewHeight / 2);
     }
 
+    if (demo && now >= demoGainAt) {
+      demoGainAt = now + 1500 + Math.random() * 3500;
+      demoGain(agents.filter((a) => a.state === 'working'));
+    }
+    counters.frame(now, spotOf);
+
     updateCard(now);
     schedule();
+  }
+
+  // In the demo, a working Clawd now and then writes lines, deletes some or commits.
+  function demoGain(working) {
+    if (!working.length) return;
+    const { key } = pick(working);
+    const r = Math.random();
+    if (r < 0.45) counters.gain(key, 'added', 1 + Math.floor(Math.random() ** 2 * 80));
+    else if (r < 0.75) counters.gain(key, 'removed', 1 + Math.floor(Math.random() ** 2 * 40));
+    else if (r < 0.9) counters.gain(key, 'commits', 1);
+    else {
+      counters.gain(key, 'commits', 1);
+      counters.gain(key, 'fixes', 1);
+    }
+  }
+
+  // Where a Clawd's head is, in the root's coordinates: where its bubbles start.
+  function spotOf(key) {
+    const c = critters.get(key);
+    if (!c || c.leaving || c.dead) return null;
+    const box = canvas.getBoundingClientRect();
+    const rootBox = root.getBoundingClientRect();
+    return { x: box.left - rootBox.left + c.x, y: box.top - rootBox.top + c.y - HEAD * c.scale };
   }
 
   // Frames come from the window the scene lives in: the app's, or the floating
@@ -2194,6 +2226,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     },
     setSnapshot(next) {
       snapshot = next;
+      counters.sync(next.stats, next.gains);
       renderStatus();
     },
     setConnected(value) {
