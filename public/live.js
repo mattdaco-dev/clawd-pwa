@@ -1867,6 +1867,39 @@ export const WAYS_OUT = {
   portal: 'Shoots an orange portal and hops in',
 };
 
+// Moments that come from you, for the gallery: the pointer over a Clawd, a
+// click on it, a /clear.
+export const MOMENTS = {
+  hover: ['Hops when the pointer comes over it', 'mouse over'],
+  click: ['Jumps when clicked, its card opening', 'click'],
+  clear: ['Shakes its memory out, bits of code flying, then sparkles', '/clear: the new conversation keeps the same Clawd'],
+};
+
+// One moment, played over and over on a small stage: a main agent and a subagent.
+export function momentPreview(moment, px, width, floor) {
+  const zone = { x0: 0, x1: width, y0: floor, y1: floor };
+  const clawds = [new Critter('main', px, Math.round(width * 0.28), floor), new Critter('sub', scaleFor('sub', px), Math.round(width * 0.72), floor)];
+  for (const c of clawds) {
+    c.zone = zone;
+    c.play('breathe', Infinity);
+  }
+  let wipes = [];
+  let next = 0;
+  return function draw(ctx, now) {
+    if (now >= next) {
+      next = now + (moment === 'clear' ? 2600 : 1400);
+      for (const c of clawds) {
+        if (moment === 'clear') wipes.push(new MemoryWipe(c, now));
+        else c.bounce(moment, now);
+      }
+    }
+    for (const w of wipes) w.update(now);
+    wipes = wipes.filter((w) => !w.over);
+    for (const c of clawds) c.draw(ctx, now);
+    for (const w of wipes) w.drawOver(ctx, now);
+  };
+}
+
 // One way in or out, played over and over on a small stage: a main agent on
 // the left, its subagent arriving or leaving to its right.
 export function ritualPreview(way, leaving, px, width, floor) {
