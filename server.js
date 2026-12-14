@@ -86,7 +86,11 @@ const STATS_FILE = join(ROOT, 'data', 'stats.json');
 // ends (or, the server being off at midnight, when it starts again).
 const HISTORY_FILE = join(ROOT, 'data', 'stats-history.json');
 const GAIN_TTL = 20_000;
-const today = () => new Date().toLocaleDateString('sv'); // YYYY-MM-DD, local time
+// The time counts and achievements go by: now, or the moment of an event
+// replayed from the transcripts (see /replay).
+let replayAt = null;
+const clock = () => replayAt ?? Date.now();
+const today = () => new Date(clock()).toLocaleDateString('sv'); // YYYY-MM-DD, local time
 const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0, testsGreen: 0, testsRed: 0, files: 0, minutes: 0, subagents: 0, web: 0, docs: 0, compactions: 0, hours: [] });
 // The files edited today, to count each one once. Kept on disk, never sent.
 let paths = new Set();
@@ -153,7 +157,7 @@ function gain(key, kind, n) {
   if (!(n > 0)) return;
   rollDay();
   stats[kind] += n;
-  const now = Date.now();
+  const now = clock();
   gains = gains.filter((g) => now - g.at < GAIN_TTL);
   gains.push({ id: ++gainId, key, kind, n, at: now });
   saveStats();
@@ -206,7 +210,7 @@ function saveAchievements() {
 
 // Earned in the current period: unlocked the first time, counted again once
 // per period after that.
-function unlock(id, key, date = new Date()) {
+function unlock(id, key, date = new Date(clock())) {
   const a = BY_ID[id];
   if (!a) return false;
   const scope = periodKey(a.period, date);
@@ -214,14 +218,15 @@ function unlock(id, key, date = new Date()) {
   if (was?.scope === scope) return false;
   const now = date.getTime();
   achievements.unlocked[id] = { first: was?.first ?? now, last: now, count: (was?.count ?? 0) + 1, scope };
-  unlocks = unlocks.filter((u) => now - u.at < GAIN_TTL);
-  unlocks.push({ seq: ++unlockSeq, id, key, at: now, first: !was });
+  // Stamped with the real time, so a replayed unlock still pops.
+  unlocks = unlocks.filter((u) => Date.now() - u.at < GAIN_TTL);
+  unlocks.push({ seq: ++unlockSeq, id, key, at: Date.now(), first: !was });
   saveAchievements();
   return true;
 }
 
 // Active days in a row, up to today (or yesterday, today not begun yet).
-function streak(date = new Date()) {
+function streak(date = new Date(clock())) {
   const active = (d) => {
     const key = dayKey(d);
     return key === stats.day ? activeDay(stats) : !!pastDays.get(key) && activeDay(pastDays.get(key));
@@ -257,7 +262,7 @@ const dateOf = (day) => {
 };
 
 // A period's totals: today's counters, plus the past days of that period.
-function totals(period, date = new Date()) {
+function totals(period, date = new Date(clock())) {
   const t = Object.fromEntries([...COUNT_KEYS, 'activeDays'].map((k) => [k, 0]));
   const add = (s) => {
     for (const k of COUNT_KEYS) t[k] += s[k] || 0;
@@ -300,7 +305,7 @@ function progress() {
 // The moments a commit can be: the first of the day, at night, a Friday
 // evening, a revert, Halloween, a weekend's two days.
 function committed(key, { messages, insertions, deletions }) {
-  const date = new Date();
+  const date = new Date(clock());
   const hour = date.getHours();
   const weekday = date.getDay();
   unlock('morning-coffee', key, date);
@@ -370,7 +375,7 @@ function count(p, key, failed) {
     // Phoenix: green again within 5 minutes of red tests, in the same session.
     const red = lastRed.get(sessionOf(key));
     if (red !== undefined) {
-      const now = Date.now();
+      const now = clock();
       if (now - red < PHOENIX_WINDOW) unlock('phoenix', key);
       // Firefighter: three red-to-green turns within the hour, any session.
       lastRed.delete(sessionOf(key));
@@ -380,7 +385,7 @@ function count(p, key, failed) {
   }
   if (reaction === 'tests-red') {
     gain(key, 'testsRed', 1);
-    lastRed.set(sessionOf(key), Date.now());
+    lastRed.set(sessionOf(key), clock());
   }
   if (failed) return;
   if (WEB_TOOLS.has(p.tool_name)) gain(key, 'web', 1);
@@ -640,6 +645,34 @@ function apply(p) {
   }
 }
 
+// Counts a day again from the transcripts (scripts/backfill-today.mjs): the
+// day's counters start over, then each event is counted at its own time,
+// unlocking achievements on the way. Sessions and Clawds are left alone.
+// Events: { at, type: 'tool', payload, failed } | { at, type: 'minutes', key, n }
+// | { at, type: 'subagent', key } | { at, type: 'compact', key }.
+function replay(events) {
+  stats = emptyStats();
+  paths = new Set();
+  gains = [];
+  lastRed.clear();
+  fixedCycles = [];
+  try {
+    for (const e of [...events].sort((a, b) => a.at - b.at)) {
+      if (new Date(e.at).toLocaleDateString('sv') !== stats.day) continue;
+      replayAt = e.at;
+      if (e.type === 'tool') count(e.payload, e.key, !!e.failed);
+      else if (e.type === 'minutes') gain(e.key, 'minutes', e.n);
+      else if (e.type === 'subagent') gain(e.key, 'subagents', 1);
+      else if (e.type === 'compact') gain(e.key, 'compactions', 1);
+    }
+  } finally {
+    replayAt = null;
+  }
+  // Their bubbles would all fly at once: the totals just jump.
+  gains = [];
+  saveStats();
+}
+
 function snapshot() {
   return {
     stats,
@@ -746,6 +779,20 @@ createServer(async (req, res) => {
     }
     broadcast();
     return res.writeHead(204).end();
+  }
+
+  if (req.method === 'POST' && pathname === '/replay') {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    try {
+      const { events } = JSON.parse(body);
+      if (!Array.isArray(events)) throw new Error();
+      replay(events);
+    } catch {
+      return res.writeHead(400).end();
+    }
+    broadcast();
+    return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ stats, unlocked: Object.keys(achievements.unlocked) }));
   }
 
   if (req.method === 'POST' && pathname === '/rename') {

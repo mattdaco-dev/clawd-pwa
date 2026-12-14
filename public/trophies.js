@@ -4,7 +4,8 @@
 import { ACHIEVEMENTS, PERIODS } from './achievements.js';
 
 const FRESH = 15_000; // older unlocks are not popped (the page was closed meanwhile)
-const TOAST_FOR = 5000;
+const TOAST_FOR = 10_000;
+const MAX_TOASTS = 3; // on screen at once; the others wait their turn
 const PERIOD_LABELS = { day: 'Day', week: 'Week', month: 'Month', year: 'Year', all: 'All time', secret: 'Secret' };
 
 // 8x8 pixel icons, '#' a pixel.
@@ -176,7 +177,17 @@ export function createTrophies(root, { sound = false } = {}) {
     list.scrollTop = scroll;
   }
 
+  // Toasts wait in a queue while three are already on screen.
+  const queue = [];
+  function pump() {
+    while (queue.length && stack.querySelectorAll('.ach-toast:not(.out)').length < MAX_TOASTS) show(queue.shift());
+  }
   function toast(a) {
+    queue.push(a);
+    pump();
+  }
+
+  function show(a) {
     const el = doc.createElement('div');
     el.className = 'ach-toast';
     el.setAttribute('role', 'status');
@@ -190,6 +201,7 @@ export function createTrophies(root, { sound = false } = {}) {
       el.classList.add('out');
       el.addEventListener('animationend', () => el.remove(), { once: true });
       setTimeout(() => el.remove(), 600);
+      setTimeout(pump, 400);
     }, TOAST_FOR);
   }
 
