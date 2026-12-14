@@ -1121,18 +1121,19 @@ body {
 
 /* Narrow: every counter on one row between the menu and the trophy buttons,
    in a smaller font (see counters.js), tighter, the trophy keeping only its
-   count (the total is in the panel). Numbers too long wrap to a second row. */
+   count (the total is in the panel). Never touching: a gap between counters
+   and on each side; when they do not fit, they wrap to a second row. */
 @container (max-width: 760px) {
   .counters {
     top: 12px;
-    left: 50px;
-    right: 64px;
+    left: 54px;
+    right: calc(12px + var(--trophy-w, 52px) + 6px);
     min-height: 36px;
     align-items: center;
   }
 
   .counter-row {
-    gap: 1px;
+    gap: 4px;
   }
 
   .counters[data-style] .counter {
