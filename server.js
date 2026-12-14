@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ACHIEVEMENTS, BY_ID, activeDay, dayKey, periodKey } from './public/achievements.js';
+import { ACHIEVEMENTS, BY_ID, RENAMED, activeDay, dayKey, periodKey } from './public/achievements.js';
 
 const PORT = Number(process.env.CLAWD_PORT ?? 4777);
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -207,6 +207,19 @@ function saveAchievements() {
     } catch {}
   }, 1000);
 }
+
+// Achievements earned before they came in tiers move to their tier, and
+// bring the tiers under it along.
+let migrated = false;
+for (const [old, id] of Object.entries(RENAMED)) {
+  const record = achievements.unlocked[old];
+  if (!record) continue;
+  delete achievements.unlocked[old];
+  const { group, level } = BY_ID[id];
+  for (let l = 1; l <= level; l++) achievements.unlocked[`${group}-${l}`] ??= { ...record };
+  migrated = true;
+}
+if (migrated) saveAchievements();
 
 // Earned in the current period: unlocked the first time, counted again once
 // per period after that.

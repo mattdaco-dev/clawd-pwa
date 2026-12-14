@@ -796,6 +796,30 @@ body {
 .ach-icon.silver { --tile: #8c98a8; --edge: #3c4450; }
 .ach-icon.gold { --tile: #e0a800; --edge: #7c5800; }
 .ach-icon.secret { --tile: #6844fc; --edge: #2800a8; }
+.ach-icon.platinum { --tile: #a8d8e8; --edge: #3c6c80; }
+.ach-icon.diamond { --tile: #38c8f8; --edge: #0058a8; }
+
+/* The tiers of a ladder, as pips after its name. */
+.pips {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.pip {
+  width: 8px;
+  height: 8px;
+  border: 1px solid #4a4540;
+  border-radius: 2px;
+  background: #2a2724;
+}
+
+.pip.on.bronze { background: #b0683a; border-color: #d89060; }
+.pip.on.silver { background: #8c98a8; border-color: #c0c8d4; }
+.pip.on.gold { background: #e0a800; border-color: #ffd860; }
+.pip.on.platinum { background: #a8d8e8; border-color: #e0f4fc; }
+.pip.on.diamond { background: #38c8f8; border-color: #a0e8ff; }
 
 .ach-icon.shine {
   position: relative;

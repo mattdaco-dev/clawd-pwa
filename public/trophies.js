@@ -160,18 +160,39 @@ export function createTrophies(root, { sound = false } = {}) {
       <div class="ach-tabs">${PERIODS.map((p) => `<button type="button" data-tab="${p}" class="${p === tab ? 'on' : ''}">${PERIOD_LABELS[p]}</button>`).join('')}</div>
       <div class="ach-list"></div>`;
     const list = panel.querySelector('.ach-list');
-    const rows = ACHIEVEMENTS.filter((a) => a.period === tab).sort((x, y) => !!state.unlocked[y.id] - !!state.unlocked[x.id]);
-    for (const a of rows) {
-      const u = state.unlocked[a.id];
-      const hidden = !u && a.tier === 'secret';
-      const value = state.progress[a.id] ?? 0;
+    // One line per achievement, its tiers grouped: the highest reached shows,
+    // with the way to the next one.
+    const groups = new Map();
+    for (const a of ACHIEVEMENTS) if (a.period === tab) groups.set(a.group, [...(groups.get(a.group) ?? []), a]);
+    const lines = [...groups.values()].map((tiers) => {
+      tiers.sort((x, y) => x.level - y.level);
+      const reached = tiers.filter((a) => state.unlocked[a.id]);
+      return { tiers, top: reached.at(-1) ?? null, next: tiers.find((a) => !state.unlocked[a.id]) ?? null };
+    });
+    lines.sort((x, y) => !!y.top - !!x.top);
+    for (const { tiers, top, next } of lines) {
+      const shown = top ?? next;
+      const u = top && state.unlocked[top.id];
+      const hidden = !top && shown.tier === 'secret';
+      const value = next ? state.progress[next.id] ?? 0 : 0;
       const row = doc.createElement('div');
-      row.className = `ach${u ? '' : ' locked'}`;
-      row.append(tile(doc, a, 3, !u));
-      const bar = a.goal && !u ? `<div class="ach-progress"><i style="width:${Math.min(100, (100 * value) / a.goal)}%"></i></div>` : '';
-      const meta = u ? `${when(u.first)}${u.count > 1 ? ` · ×${u.count}` : ''}` : a.goal ? amount(a, value) : '';
-      row.insertAdjacentHTML('beforeend', `<div class="text"><strong>${hidden ? '???' : esc(a.name)}</strong><p>${hidden ? 'Secret achievement' : esc(a.desc)}</p>${bar}</div>
-        <div class="meta">${a.pts} pts<small>${meta}</small></div>`);
+      row.className = `ach${top ? '' : ' locked'}`;
+      row.append(tile(doc, shown, 3, !top));
+      const name = hidden ? '???' : top ? top.name : shown.baseName;
+      const desc = hidden ? 'Secret achievement' : (next ?? top).desc;
+      const bar = next?.goal ? `<div class="ach-progress"><i style="width:${Math.min(100, (100 * value) / next.goal)}%"></i></div>` : '';
+      const pips = tiers.length > 1
+        ? `<span class="pips">${tiers.map((t) => {
+          const got = state.unlocked[t.id];
+          const tip = `${t.name}: ${t.desc}${got ? ` · ${got.count > 1 ? `${got.count} times` : 'once'}` : ''}`;
+          return `<i class="pip ${t.tier}${got ? ' on' : ''}" title="${esc(tip)}"></i>`;
+        }).join('')}</span>`
+        : '';
+      const earned = tiers.filter((t) => state.unlocked[t.id]).reduce((sum, t) => sum + t.pts, 0);
+      const pts = tiers.length > 1 ? `${earned} / ${tiers.reduce((sum, t) => sum + t.pts, 0)} pts` : `${shown.pts} pts`;
+      const meta = next?.goal ? amount(next, value) : u ? `${when(u.first)}${u.count > 1 ? ` · ×${u.count}` : ''}` : '';
+      row.insertAdjacentHTML('beforeend', `<div class="text"><strong>${esc(name)}${pips}</strong><p>${esc(desc)}</p>${bar}</div>
+        <div class="meta">${pts}<small>${meta}</small></div>`);
       list.append(row);
     }
     list.scrollTop = scroll;
