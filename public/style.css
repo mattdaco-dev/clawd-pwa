@@ -1119,20 +1119,33 @@ body {
   }
 }
 
-/* Narrow: under the menu and trophy buttons rather than squeezed between them. */
+/* Narrow: every counter on one row between the menu and the trophy buttons,
+   in a smaller font (see counters.js), tighter, the trophy keeping only its
+   count (the total is in the panel). Numbers too long wrap to a second row. */
 @container (max-width: 760px) {
   .counters {
-    top: 56px;
-    left: 8px;
-    right: 8px;
+    top: 12px;
+    left: 54px;
+    right: 72px;
+    min-height: 36px;
+    align-items: center;
   }
 
   .counter-row {
-    gap: 4px;
+    gap: 2px;
   }
 
-  .toast-stack,
-  .ach-panel {
-    top: 92px;
+  .counters[data-style] .counter {
+    gap: 2px;
+    padding: 4px;
+    border-radius: 5px;
+  }
+
+  .trophy-button {
+    padding: 0 10px 0 8px;
+  }
+
+  .trophy-button small {
+    display: none;
   }
 }
