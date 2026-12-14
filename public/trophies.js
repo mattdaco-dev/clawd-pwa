@@ -178,6 +178,7 @@ export function createTrophies(root, { sound = false } = {}) {
       const value = next ? state.progress[next.id] ?? 0 : 0;
       const row = doc.createElement('div');
       row.className = `ach${top ? '' : ' locked'}`;
+      row.style.setProperty('--i', list.children.length);
       row.append(tile(doc, shown, 3, !top));
       const name = hidden ? '???' : top ? top.name : shown.baseName;
       const desc = hidden ? 'Secret achievement' : (next ?? top).desc;
@@ -231,8 +232,17 @@ export function createTrophies(root, { sound = false } = {}) {
     }, TOAST_FOR);
   }
 
+  // Its lines come in one after the other when it opens or changes tab.
+  let arriving = 0;
+  function arrive() {
+    panel.classList.add('arriving');
+    clearTimeout(arriving);
+    arriving = setTimeout(() => panel.classList.remove('arriving'), 700);
+  }
+
   function open(show) {
     panel.hidden = !show;
+    if (show) arrive();
     panelKey = '';
     button.setAttribute('aria-expanded', String(show));
     renderPanel();
@@ -244,6 +254,7 @@ export function createTrophies(root, { sound = false } = {}) {
     const t = e.target.closest('[data-tab]');
     if (t) {
       tab = t.dataset.tab;
+      arrive();
       renderPanel();
       panel.querySelector('.ach-list').scrollTop = 0;
     }

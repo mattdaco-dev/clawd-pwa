@@ -77,6 +77,9 @@ const CHAT_GAP = 12; // sprite pixels from the middle of the counter to each Cla
 const CHAT_TURNS = [5, 9]; // lines before they go back to their business
 const CHAT_MS = [1800, 3000]; // how long one of them speaks
 const HEAD = 10; // sprite pixels from the feet to the top of the head
+// Hops a Clawd makes under the pointer: height in sprite pixels, length in ms.
+const HOPS = { hover: { height: 2, ms: 260 }, click: { height: 6, ms: 420 } };
+const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const REACTION_TTL = 10_000; // a commit or a test run seen later than that is old news
 
 // What a Clawd says over a coffee, one 7x5 picture per bubble.
@@ -361,6 +364,22 @@ class Critter {
     return { x: this.x + (fx - CENTER) * this.scale, y: this.y + (y - FEET) * this.scale };
   }
 
+  // A hop when the pointer comes over it, a jump when it is clicked.
+  bounce(kind, now) {
+    this.hop = { start: now, ...HOPS[kind] };
+  }
+
+  // How high it is off the floor, in sprite pixels.
+  lift(now) {
+    if (!this.hop) return 0;
+    const p = (now - this.hop.start) / this.hop.ms;
+    if (p >= 1 || p < 0) {
+      this.hop = null;
+      return 0;
+    }
+    return Math.round(Math.sin(p * Math.PI) * this.hop.height);
+  }
+
   draw(ctx, now) {
     // Still under the floor of the portal, or partly out of it.
     const rise = this.entrance?.rise(now) ?? 1;
@@ -388,7 +407,7 @@ class Critter {
       ctx.rect(x - FRAME_W * this.scale, y - FRAME_H * this.scale, 2 * FRAME_W * this.scale, FRAME_H * this.scale);
       ctx.clip();
     }
-    paint(Math.round((1 - rise) * BURIED) * this.scale);
+    paint((Math.round((1 - rise) * BURIED) - (rise === 1 ? this.lift(now) : 0)) * this.scale);
     if (rise < 1) ctx.restore();
   }
 }
@@ -2182,15 +2201,29 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     const [x, y] = [e.offsetX, e.offsetY];
     if (!office?.bare && cat.hit(x, y)) return cat.pet(performance.now());
     const critter = critterAt(x, y);
-    if (critter) return openCard(critter);
+    if (critter) {
+      if (!calm()) critter.bounce('click', performance.now());
+      return openCard(critter);
+    }
     if (office.ghosts?.some((g) => g.scare(x, y, performance.now()))) return;
     if (office.toggleAt?.(x, y)) return;
-    openCard(critterAt(x, y, true));
+    const near = critterAt(x, y, true);
+    if (near && !calm()) near.bounce('click', performance.now());
+    openCard(near);
   });
+  let hovered = null; // the Clawd under the pointer: it hops once when the pointer arrives
   canvas.addEventListener('mousemove', (e) => {
     const [x, y] = [e.offsetX, e.offsetY];
-    const any = (!office?.bare && cat.hit(x, y)) || critterAt(x, y, true) || office?.ghosts?.some((g) => g.hit(x, y)) || office?.hitSwitch?.(x, y);
+    const critter = critterAt(x, y, true);
+    if (critter !== hovered) {
+      hovered = critter;
+      if (critter && !critter.hop && !calm()) critter.bounce('hover', performance.now());
+    }
+    const any = (!office?.bare && cat.hit(x, y)) || critter || office?.ghosts?.some((g) => g.hit(x, y)) || office?.hitSwitch?.(x, y);
     canvas.style.cursor = any ? 'pointer' : '';
+  });
+  canvas.addEventListener('mouseleave', () => {
+    hovered = null;
   });
   card.addEventListener('click', (e) => {
     if (e.target.closest('.close')) openCard(null);
