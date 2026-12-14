@@ -7,6 +7,7 @@ import { HARD_HATS, costumeFor, drawDressed } from './costumes.js';
 import { Cat } from './cat.js';
 import { worldOfDay } from './outdoors.js';
 import { createCounters } from './counters.js';
+import { createTrophies } from './trophies.js';
 
 // Subagents are drawn one pixel size smaller than their main agent (at 1, both are 1).
 const scaleFor = (kind, px) => (kind === 'main' ? px : Math.max(1, px - 1));
@@ -1815,6 +1816,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
   const status = root.querySelector('.status');
   const card = root.querySelector('.agent-card');
   const counters = createCounters(root, settings.counters);
+  const trophies = createTrophies(root, { sound: settings.sound === 'on' });
+  let demoTrophyAt = performance.now() + 6000; // when the demo pops its next made-up achievement
   let demoGainAt = 0; // when the demo makes up its next gain
 
   const critters = new Map();
@@ -2049,6 +2052,10 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
       demoGain(agents.filter((a) => a.state === 'working'));
     }
     counters.frame(now, spotOf);
+    if (demo && now >= demoTrophyAt) {
+      demoTrophyAt = now + 20_000 + Math.random() * 20_000;
+      trophies.demoPop();
+    }
 
     updateCard(now);
     schedule();
@@ -2231,6 +2238,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     setSnapshot(next) {
       snapshot = next;
       counters.sync(next.stats, next.gains);
+      trophies.sync(next.achievements);
       renderStatus();
     },
     setConnected(value) {
@@ -2240,6 +2248,7 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     setSettings(next) {
       settings = next;
       counters.setStyle(settings.counters);
+      trophies.setSound(settings.sound === 'on');
     },
     setView(next) {
       view = { ...view, ...next };

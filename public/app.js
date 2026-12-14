@@ -16,6 +16,7 @@ if (!(settings.outside in OUTSIDES)) settings.outside = DEFAULT_SETTINGS.outside
 if (!['on', 'off'].includes(settings.desk)) settings.desk = DEFAULT_SETTINGS.desk;
 if (!PIXEL_SIZES.includes(settings.px)) settings.px = DEFAULT_SETTINGS.px;
 if (!(settings.counters in COUNTER_STYLES)) settings.counters = DEFAULT_SETTINGS.counters;
+if (!['on', 'off'].includes(settings.sound)) settings.sound = DEFAULT_SETTINGS.sound;
 const canNotify = 'Notification' in window && 'serviceWorker' in navigator;
 if (!canNotify || Notification.permission !== 'granted') settings.notify = 'off';
 document.querySelector('[data-notify]').hidden = !canNotify;

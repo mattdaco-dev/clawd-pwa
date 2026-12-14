@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ACHIEVEMENTS, BY_ID, activeDay, periodKey } from './public/achievements.js';
 
 const PORT = Number(process.env.CLAWD_PORT ?? 4777);
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -93,6 +94,11 @@ const WORK_GAP = 15 * 60_000; // working with no event for longer: a lost sessio
 // Keeps a finished day in the history, its files included; a day kept twice
 // just replaces itself. Queued, so two writes never interleave.
 let archiving = Promise.resolve();
+// The past days, in memory too: the week, month and year totals add them up.
+const pastDays = new Map();
+try {
+  for (const [day, counts] of Object.entries(JSON.parse(await readFile(HISTORY_FILE, 'utf8')))) pastDays.set(day, counts);
+} catch {}
 function archive(day) {
   archiving = archiving.then(async () => {
     let history = {};
@@ -100,6 +106,7 @@ function archive(day) {
       history = JSON.parse(await readFile(HISTORY_FILE, 'utf8'));
     } catch {}
     history[day.day] = day;
+    pastDays.set(day.day, day);
     try {
       await mkdir(dirname(HISTORY_FILE), { recursive: true });
       await writeFile(HISTORY_FILE, JSON.stringify(history, null, 1));
@@ -149,6 +156,110 @@ function gain(key, kind, n) {
   gains = gains.filter((g) => now - g.at < GAIN_TTL);
   gains.push({ id: ++gainId, key, kind, n, at: now });
   saveStats();
+  const date = new Date(now);
+  if (date.getMonth() === 11 && (date.getDate() === 24 || date.getDate() === 25)) unlock('elves-at-work', key);
+  checkGoals(key);
+}
+
+// Achievements: which are unlocked (first and last time, how many periods
+// they were earned in, the last one), kept on disk; the recent unlocks go out
+// with the snapshots so the PWA can pop them.
+const ACH_FILE = join(ROOT, 'data', 'achievements.json');
+const PHOENIX_WINDOW = 5 * 60_000;
+const COUNT_KEYS = Object.keys(emptyStats()).filter((k) => k !== 'day');
+let achievements = { unlocked: {}, weekend: null };
+try {
+  achievements = { ...achievements, ...JSON.parse(await readFile(ACH_FILE, 'utf8')) };
+} catch {}
+let unlocks = [];
+let unlockSeq = Date.now();
+const lastRed = new Map(); // session id -> time of its last red tests
+const sessionOf = (key) => key.split('/')[0];
+let achSaving = null;
+function saveAchievements() {
+  achSaving ??= setTimeout(async () => {
+    achSaving = null;
+    try {
+      await mkdir(dirname(ACH_FILE), { recursive: true });
+      await writeFile(ACH_FILE, JSON.stringify(achievements, null, 1));
+    } catch {}
+  }, 1000);
+}
+
+// Earned in the current period: unlocked the first time, counted again once
+// per period after that.
+function unlock(id, key, date = new Date()) {
+  const a = BY_ID[id];
+  if (!a) return;
+  const scope = periodKey(a.period, date);
+  const was = achievements.unlocked[id];
+  if (was?.scope === scope) return;
+  const now = date.getTime();
+  achievements.unlocked[id] = { first: was?.first ?? now, last: now, count: (was?.count ?? 0) + 1, scope };
+  unlocks = unlocks.filter((u) => now - u.at < GAIN_TTL);
+  unlocks.push({ seq: ++unlockSeq, id, key, at: now, first: !was });
+  saveAchievements();
+}
+
+const dateOf = (day) => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+// A period's totals: today's counters, plus the past days of that period.
+function totals(period, date = new Date()) {
+  const t = Object.fromEntries([...COUNT_KEYS, 'activeDays'].map((k) => [k, 0]));
+  const add = (s) => {
+    for (const k of COUNT_KEYS) t[k] += s[k] || 0;
+    if (activeDay(s)) t.activeDays++;
+  };
+  add(stats);
+  if (period !== 'day') {
+    const key = periodKey(period, date);
+    for (const [day, s] of pastDays) if (day !== stats.day && periodKey(period, dateOf(day)) === key) add(s);
+  }
+  return t;
+}
+
+function goalTotals() {
+  const all = {};
+  for (const a of ACHIEVEMENTS) if (a.goal) all[a.period] ??= totals(a.period);
+  return all;
+}
+
+function checkGoals(key) {
+  const all = goalTotals();
+  for (const a of ACHIEVEMENTS) {
+    if (!a.goal) continue;
+    const t = all[a.period];
+    if (a.value(t) >= a.goal && (!a.when || a.when(t))) unlock(a.id, key);
+  }
+}
+
+// What each counting achievement stands at in its current period.
+function progress() {
+  const all = goalTotals();
+  return Object.fromEntries(ACHIEVEMENTS.filter((a) => a.goal).map((a) => [a.id, a.value(all[a.period])]));
+}
+
+// The moments a commit can be: the first of the day, at night, a Friday
+// evening, a revert, Halloween, a weekend's two days.
+function committed(key, messages) {
+  const date = new Date();
+  const hour = date.getHours();
+  const weekday = date.getDay();
+  unlock('morning-coffee', key, date);
+  if (hour < 5) unlock('night-owl', key, date);
+  if (weekday === 5 && hour >= 18) unlock('living-dangerously', key, date);
+  if (messages.some((m) => /^revert\b/i.test(m))) unlock('ctrl-z', key, date);
+  if (date.getMonth() === 9 && date.getDate() === 31) unlock('trick-or-commit', key, date);
+  if (weekday === 6 || weekday === 0) {
+    const week = periodKey('week', date);
+    if (achievements.weekend?.week !== week) achievements.weekend = { week, days: [] };
+    if (!achievements.weekend.days.includes(weekday)) achievements.weekend.days.push(weekday);
+    saveAchievements();
+    if (achievements.weekend.days.length === 2) unlock('weekend-warrior', key, date);
+  }
 }
 
 const lineCount = (text) => (text ? String(text).replace(/\n$/, '').split('\n').length : 0);
@@ -185,15 +296,21 @@ function commitsOf(p) {
   const r = p.tool_response;
   const out = typeof r === 'string' ? r : `${r?.stdout ?? ''}`;
   const messages = [...out.matchAll(COMMIT_LINE)].map((m) => m[1]);
-  if (messages.length) return { commits: messages.length, fixes: messages.filter((m) => FIX.test(m)).length };
-  const message = command.match(/(?:-m|--message)[=\s]+(?:\$\(cat <<'?"?EOF'?"?\s*)?["']?\s*([^"'\n]*)/)?.[1] ?? '';
-  return { commits: 1, fixes: FIX.test(message) ? 1 : 0 };
+  if (!messages.length) messages.push(command.match(/(?:-m|--message)[=\s]+(?:\$\(cat <<'?"?EOF'?"?\s*)?["']?\s*([^"'\n]*)/)?.[1] ?? '');
+  return { commits: messages.length, fixes: messages.filter((m) => FIX.test(m)).length, messages };
 }
 
 function count(p, key, failed) {
   const reaction = reactionTo(p, failed);
-  if (reaction === 'tests-green') gain(key, 'testsGreen', 1);
-  if (reaction === 'tests-red') gain(key, 'testsRed', 1);
+  if (reaction === 'tests-green') {
+    gain(key, 'testsGreen', 1);
+    // Phoenix: green again within 5 minutes of red tests, in the same session.
+    if (Date.now() - (lastRed.get(sessionOf(key)) ?? 0) < PHOENIX_WINDOW) unlock('phoenix', key);
+  }
+  if (reaction === 'tests-red') {
+    gain(key, 'testsRed', 1);
+    lastRed.set(sessionOf(key), Date.now());
+  }
   if (failed) return;
   if (WEB_TOOLS.has(p.tool_name)) gain(key, 'web', 1);
   const path = FILE_TOOLS.has(p.tool_name) && (p.tool_input?.file_path ?? p.tool_input?.notebook_path);
@@ -211,6 +328,7 @@ function count(p, key, failed) {
     if (!made) return;
     gain(key, 'commits', made.commits);
     gain(key, 'fixes', made.fixes);
+    committed(key, made.messages);
   }
 }
 
@@ -430,11 +548,14 @@ function apply(p) {
     case 'Notification':
       if (WAIT_NOTIFICATIONS.has(p.notification_type)) set(s, 'waiting', 'bubble');
       break;
-    case 'SubagentStart':
-      gain(s.id, 'subagents', 1);
+    case 'SubagentStart': {
       s.subagents.set(p.agent_id, { id: p.agent_id, type: p.agent_type ?? 'agent', startedAt: Date.now() });
+      gain(s.id, 'subagents', 1);
+      const running = [...sessions.values()].reduce((n, o) => n + o.subagents.size, 0);
+      if (running >= 5) unlock('clawd-army', s.id);
       set(s.subagents.get(p.agent_id), 'working', 'think');
       break;
+    }
     case 'SubagentStop':
       s.subagents.delete(p.agent_id);
       break;
@@ -445,6 +566,7 @@ function snapshot() {
   return {
     stats,
     gains,
+    achievements: { unlocked: achievements.unlocked, progress: progress(), recent: unlocks },
     sessions: [...sessions.values()].map(({ subagents, beforeCompact, plan, stepAt, pause, scannedAt, ...s }) => ({
       ...s,
       name: names[s.id] ?? s.name,
