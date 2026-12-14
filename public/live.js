@@ -198,7 +198,6 @@ class Critter {
 
   leave(way = this.kind === 'sub' ? chooseWay(urlExit, EXITS) : 'puff') {
     if (this.leaving) return;
-    this.voice?.('leave');
     this.held = null;
     this.fall = null;
     this.airPx = 0;
@@ -556,7 +555,6 @@ class MemoryWipe {
     this.t0 = now;
     this.over = false;
     critter.shakeUntil = now + WIPE.erased;
-    critter.voice?.('wipe');
     critter.shakeFrom = now + WIPE.sweep;
   }
 
@@ -2245,7 +2243,6 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
           : new Critter(agent.kind, scale, zone.x0 + Math.random() * (zone.x1 - zone.x0), (zone.y0 + zone.y1) / 2);
         critters.set(agent.key, critter);
         critter.voice = voice;
-        voice('arrive');
         // A subagent hatches, or its main agent at hand calls it up through a portal.
         const way = agent.kind === 'sub' ? chooseWay(urlArrive, ARRIVALS) : 'puff';
         const called = way === 'summon' || way === 'portal';

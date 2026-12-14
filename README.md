@@ -27,9 +27,9 @@ install from Chrome. The hook doesn't slow your prompts down and costs no tokens
   wipes the code out of its thought bubble.
 - **Pick a Clawd up**: drag it with the mouse and it kicks its legs, eyes cross; let go, it drops
   to the floor and swears at you in a comic-book bubble.
-- **Little 8-bit sounds**: the menu, the trophies, the bubbles flying to the counters, picking a
-  Clawd up and dropping it, and what the Clawds do (commits, tests, errors, high fives, arrivals
-  and departures). Made on the spot, no audio files.
+- **Little 8-bit sounds**: the menu, the trophies, the bubbles flying to the counters, and the
+  mouse on a Clawd (hover, click, picking it up, dropping it). What the Clawds do on their own
+  stays silent. Made on the spot, no audio files.
 - **Office life between tasks**: coffee at the counter (and a chat for two), passing a ball, sword
   fights, dancing by the radio, naps on a beanbag, a high five when a colleague finishes. A cat
   roams around, sleeps on the bookshelves and keeps company to whoever is waiting.
@@ -224,7 +224,7 @@ Menu settings are saved in the browser:
 - **Outside**: a different world each day, a fixed world, or none.
 - **Pixel size**: from 1 to 6.
 - **Counters**: the look of the day's counters.
-- **Interface sounds**: the little sounds of the interface and the Clawds (on by default; the
+- **Interface sounds**: the little sounds of the interface and the mouse (on by default; the
   browser plays them once you have clicked in the page).
 - **Achievement sound**: an 8-bit jingle when an achievement pops (off by default).
 - **Notifications** when an agent is waiting.
