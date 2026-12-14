@@ -107,6 +107,65 @@ function paintText(canvas, segments, { ink = WHITE, shadow = 'rgb(0 0 0 / 0.45)'
 
 const smooth = (p) => p * p * (3 - 2 * p);
 
+// The bubbles are energy shots in 16-bit style: an oval, outlined, shaded
+// from its color to a white-hot core. o outline, m color, l light, w core.
+const SHOTS = {
+  s: [[' oooo ', 'omwlmo', 'omllmo', ' oooo ']],
+  m: [['  oooo  ', ' ommmmo ', 'omlwwlmo', 'omllllmo', ' ommmmo ', '  oooo  ']],
+  l: [['   oooo   ', ' oommmmoo ', 'omllwwllmo', 'omlwwwwlmo', 'omllwwllmo', ' oommmmoo ', '   oooo   ']],
+  // Charged: bigger, its core flickering between two frames.
+  xl: [
+    ['    oooo    ', '  oommmmoo  ', ' omllllllmo ', 'omllwwwwllmo', 'omllwwwwllmo', ' omllllllmo ', '  oommmmoo  ', '    oooo    '],
+    ['    oooo    ', '  oommmmoo  ', ' omlwwwwlmo ', 'omlwwwwwwlmo', 'omlwwwwwwlmo', ' omlwwwwlmo ', '  oommmmoo  ', '    oooo    '],
+  ],
+};
+// Per kind: outline (the saturated color), body, light, core.
+const SHOT_COLORS = {
+  added: ['#00a844', '#58e078', '#b8f8c8', '#f4fff6'],
+  removed: ['#e03c10', '#f88850', '#fcc8a0', '#fff6ec'],
+  fixes: ['#c800c0', '#f070f0', '#f8c0f8', '#fff4ff'],
+  commits: ['#1060f0', '#60a0ff', '#b8d8ff', '#f4faff'],
+  testsGreen: ['#58c000', '#98e838', '#d8fca0', '#fbfff2'],
+  testsRed: ['#e81010', '#ff6060', '#ffb8b8', '#fff4f4'],
+  files: ['#e09000', '#f8c838', '#fce898', '#fffcec'],
+  minutes: ['#00a0b0', '#40d8e8', '#a8f4f8', '#f2ffff'],
+  subagents: ['#6040f0', '#9880ff', '#d0c8ff', '#f8f6ff'],
+  web: ['#e05810', '#f89048', '#fcd0a8', '#fff8f0'],
+};
+const SHOT_DOT = 2; // css px per sprite pixel
+// The shot size of a kind; lines grow with the share a shot carries.
+function shotSize(kind, n) {
+  if (kind === 'fixes') return 'xl';
+  if (kind === 'commits') return 'l';
+  if (kind === 'added' || kind === 'removed') return n >= 20 ? 'l' : n >= 5 ? 'm' : 's';
+  if (kind === 'testsGreen' || kind === 'testsRed' || kind === 'subagents') return 'm';
+  return 's';
+}
+const shotCache = new Map();
+// The frames of a shot, as image URLs, painted once per kind and size.
+function shotFrames(doc, kind, size) {
+  const id = `${kind}/${size}`;
+  if (!shotCache.has(id)) {
+    const [o, m, l, w] = SHOT_COLORS[kind];
+    const tones = { o, m, l, w };
+    shotCache.set(id, SHOTS[size].map((rows) => {
+      const canvas = doc.createElement('canvas');
+      canvas.width = rows[0].length;
+      canvas.height = rows.length;
+      const ctx = canvas.getContext('2d');
+      rows.forEach((row, y) => {
+        for (let x = 0; x < row.length; x++) {
+          if (row[x] === ' ') continue;
+          ctx.fillStyle = tones[row[x]];
+          ctx.fillRect(x, y, 1, 1);
+        }
+      });
+      return canvas.toDataURL();
+    }));
+  }
+  return shotCache.get(id);
+}
+
 // Splits a gain into a few bubbles: one per unit for small counts, a share of
 // it each beyond. Shares add up to n.
 function shares(n) {
@@ -209,13 +268,19 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
   function launch(key, kind, n) {
     const now = performance.now();
     shares(n).forEach((share, i) => {
-      const el = doc.createElement('div');
+      const el = doc.createElement('img');
       el.className = `bubble ${kind}`;
+      el.alt = '';
       el.hidden = true;
+      const size = shotSize(kind, share);
+      const frames = shotFrames(doc, kind, size);
+      const w = SHOTS[size][0][0].length * SHOT_DOT;
+      const h = SHOTS[size][0].length * SHOT_DOT;
+      el.src = frames[0];
+      el.style.width = `${w}px`;
+      el.style.height = `${h}px`;
       layer.append(el);
-      const size = 9 + Math.random() * 6;
-      el.style.width = el.style.height = `${size}px`;
-      bubbles.push({ el, key, kind, n: share, size, start: now + i * STAGGER, from: null, duration: 1300 + Math.random() * 600, phase: Math.random() * Math.PI * 2, sway: 6 + Math.random() * 6, turns: 1.5 + Math.random() * 1.5 });
+      bubbles.push({ el, key, kind, n: share, w, h, frames, frame: 0, start: now + i * STAGGER, from: null, duration: 1300 + Math.random() * 600, phase: Math.random() * Math.PI * 2, sway: 6 + Math.random() * 6, turns: 1.5 + Math.random() * 1.5 });
       inFlight[kind] += share;
     });
   }
@@ -279,7 +344,12 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
         const x = b.from.x + dx * e + (-dy / len) * sway;
         const y = b.from.y + dy * e + (dx / len) * sway;
         const wobble = 1 + Math.sin(now / 90 + b.phase) * 0.08;
-        b.el.style.transform = `translate(${x - b.size / 2}px, ${y - b.size / 2}px) scale(${wobble}, ${2 - wobble})`;
+        b.el.style.transform = `translate(${Math.round(x - b.w / 2)}px, ${Math.round(y - b.h / 2)}px) scale(${wobble}, ${2 - wobble})`;
+        const frame = Math.floor(now / 70) % b.frames.length;
+        if (frame !== b.frame) {
+          b.frame = frame;
+          b.el.src = b.frames[frame];
+        }
         return true;
       });
       if (landed) render();

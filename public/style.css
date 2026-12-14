@@ -677,31 +677,16 @@ body {
 }
 
 .bubble {
-  --c: #00a844;
   position: absolute;
   top: 0;
   left: 0;
-  border: 1px solid color-mix(in srgb, var(--c) 80%, white);
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 32% 30%, rgb(255 255 255 / 0.95) 0 16%, transparent 22%),
-    radial-gradient(circle, color-mix(in srgb, var(--c) 18%, transparent) 50%, color-mix(in srgb, var(--c) 70%, transparent) 100%);
+  image-rendering: pixelated;
   will-change: transform;
 }
 
 .bubble[hidden] {
   display: none;
 }
-
-.bubble.removed { --c: #d82800; }
-.bubble.fixes { --c: #d800cc; }
-.bubble.commits { --c: #0058f8; }
-.bubble.testsGreen { --c: #38c838; }
-.bubble.testsRed { --c: #ff4c3c; }
-.bubble.files { --c: #e8a000; }
-.bubble.minutes { --c: #00a8a8; }
-.bubble.subagents { --c: #6844fc; }
-.bubble.web { --c: #e45c10; }
 
 @media (prefers-reduced-motion: reduce) {
   .counter.poke {
