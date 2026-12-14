@@ -81,12 +81,33 @@ const LANGS = {
 // kept a few seconds as a gain, so the PWA can send a bubble from the Clawd
 // that earned it.
 const STATS_FILE = join(ROOT, 'data', 'stats.json');
+// Every past day's counters, by date, for later charts: written when a day
+// ends (or, the server being off at midnight, when it starts again).
+const HISTORY_FILE = join(ROOT, 'data', 'stats-history.json');
 const GAIN_TTL = 20_000;
 const today = () => new Date().toLocaleDateString('sv'); // YYYY-MM-DD, local time
 const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0, testsGreen: 0, testsRed: 0, files: 0, minutes: 0, subagents: 0, web: 0 });
 // The files edited today, to count each one once. Kept on disk, never sent.
 let paths = new Set();
 const WORK_GAP = 15 * 60_000; // working with no event for longer: a lost session, not work
+// Keeps a finished day in the history, its files included; a day kept twice
+// just replaces itself. Queued, so two writes never interleave.
+let archiving = Promise.resolve();
+function archive(day) {
+  archiving = archiving.then(async () => {
+    let history = {};
+    try {
+      history = JSON.parse(await readFile(HISTORY_FILE, 'utf8'));
+    } catch {}
+    history[day.day] = day;
+    try {
+      await mkdir(dirname(HISTORY_FILE), { recursive: true });
+      await writeFile(HISTORY_FILE, JSON.stringify(history, null, 1));
+    } catch {}
+  });
+  return archiving;
+}
+
 let stats = emptyStats();
 try {
   const saved = JSON.parse(await readFile(STATS_FILE, 'utf8'));
@@ -94,6 +115,8 @@ try {
     const { paths: saved_paths = [], ...counts } = saved;
     stats = { ...stats, ...counts };
     paths = new Set(saved_paths);
+  } else if (saved.day) {
+    await archive(saved);
   }
 } catch {}
 let gains = [];
@@ -111,6 +134,7 @@ function saveStats() {
 // True when the day changed and the counters went back to zero.
 function rollDay() {
   if (stats.day === today()) return false;
+  archive({ ...stats, paths: [...paths] });
   stats = emptyStats();
   paths = new Set();
   gains = [];
