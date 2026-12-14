@@ -528,13 +528,13 @@ body {
 .counter.subagents { --c: #6844fc; --edge: #2800a8; --hi: #9878f8; --glow: #b8a0ff; }
 .counter.web { --c: #c84c0c; --edge: #6c2000; --hi: #f87858; --glow: #ffa060; }
 
-/* Separate HUD: a dark chip per counter, a colored strip underneath. */
+/* Separate HUD: a dark chip per counter. */
 .counters[data-style="hud-split"] .counter {
   gap: 4px;
-  padding: 5px 9px 7px;
+  padding: 5px 9px;
   border-radius: 6px;
   background: rgb(20 18 16 / 0.82);
-  box-shadow: inset 0 -3px 0 var(--c), 0 2px 8px rgb(0 0 0 / 0.22);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.22);
 }
 
 /* HUD: one dark band, counters split by a thin line. */
