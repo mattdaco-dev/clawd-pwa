@@ -89,6 +89,7 @@ const GAIN_TTL = 20_000;
 // The time counts and achievements go by: now, or the moment of an event
 // replayed from the transcripts (see /replay).
 let replayAt = null;
+let replayingPast = false; // counting a past day again (see replay)
 const clock = () => replayAt ?? Date.now();
 const today = () => new Date(clock()).toLocaleDateString('sv'); // YYYY-MM-DD, local time
 const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0, testsGreen: 0, testsRed: 0, files: 0, minutes: 0, subagents: 0, web: 0, docs: 0, compactions: 0, reviews: 0, hours: [] });
@@ -230,6 +231,8 @@ function unlock(id, key, date = new Date(clock())) {
   const was = achievements.unlocked[id];
   if (was?.scope === scope) return false;
   const now = date.getTime();
+  // A past day counted again: what was earned since stays as it is.
+  if (replayingPast && was && was.last > now) return false;
   achievements.unlocked[id] = { first: was?.first ?? now, last: now, count: (was?.count ?? 0) + 1, scope };
   // Stamped with the real time, so a replayed unlock still pops.
   unlocks = unlocks.filter((u) => Date.now() - u.at < GAIN_TTL);
@@ -700,15 +703,20 @@ function apply(p) {
 // Events: { at, type: 'tool', payload, failed } | { at, type: 'minutes', key, n }
 // | { at, type: 'subagent', key, agentType } | { at, type: 'review', key }
 // | { at, type: 'compact', key }.
-function replay(events) {
-  stats = emptyStats();
+// A past day (YYYY-MM-DD) is counted aside and replaces its entry in the
+// history; today's counters stay as they are.
+function replay(events, day = dayKey(new Date())) {
+  const past = day !== dayKey(new Date());
+  const kept = past && { stats, paths, gains, lastRed: new Map(lastRed), fixedCycles };
+  stats = { ...emptyStats(), day };
   paths = new Set();
   gains = [];
   lastRed.clear();
   fixedCycles = [];
+  replayingPast = past;
   try {
     for (const e of [...events].sort((a, b) => a.at - b.at)) {
-      if (new Date(e.at).toLocaleDateString('sv') !== stats.day) continue;
+      if (new Date(e.at).toLocaleDateString('sv') !== day) continue;
       replayAt = e.at;
       if (e.type === 'tool') count(e.payload, e.key, !!e.failed);
       else if (e.type === 'minutes') gain(e.key, 'minutes', e.n);
@@ -720,10 +728,20 @@ function replay(events) {
     }
   } finally {
     replayAt = null;
+    replayingPast = false;
+  }
+  if (past) {
+    const counted = { ...stats, paths: [...paths] };
+    archive(counted);
+    ({ stats, paths, gains, fixedCycles } = kept);
+    lastRed.clear();
+    for (const [k, v] of kept.lastRed) lastRed.set(k, v);
+    return counted;
   }
   // Their bubbles would all fly at once: the totals just jump.
   gains = [];
   saveStats();
+  return stats;
 }
 
 function snapshot() {
@@ -845,14 +863,16 @@ createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
     try {
-      const { events } = JSON.parse(body);
-      if (!Array.isArray(events)) throw new Error();
-      replay(events);
+      const { events, day } = JSON.parse(body);
+      if (!Array.isArray(events) || (day !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(day))) throw new Error();
+      const seq = unlockSeq;
+      const counted = replay(events, day);
+      const unlocked = unlocks.filter((u) => u.seq > seq).map((u) => u.id);
+      broadcast();
+      return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ stats: counted, unlocked }));
     } catch {
       return res.writeHead(400).end();
     }
-    broadcast();
-    return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ stats, unlocked: Object.keys(achievements.unlocked) }));
   }
 
   if (req.method === 'POST' && pathname === '/rename') {

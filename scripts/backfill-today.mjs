@@ -3,9 +3,11 @@
 // missed (off, restarted, or older than the counters): reads every session
 // and subagent transcript touched today, turns its tool calls into the hook
 // payloads the server counts, and sends them to /replay, which starts the
-// day's counters over and unlocks achievements on the way.
+// day's counters over and unlocks achievements on the way. With --day, a
+// past day is counted again the same way and replaces its entry in the
+// history, today's counters untouched.
 //
-//   node scripts/backfill-today.mjs [--dry]
+//   node scripts/backfill-today.mjs [--dry] [--day YYYY-MM-DD]
 //
 // Nothing leaves the machine: the transcripts are read here and sent to the
 // local server only. --dry prints what would be sent, by kind, and stops.
@@ -16,9 +18,17 @@ import { basename, join } from 'node:path';
 const PROJECTS = join(homedir(), '.claude', 'projects');
 const PORT = Number(process.env.CLAWD_PORT ?? 4777);
 const dry = process.argv.includes('--dry');
+// --day YYYY-MM-DD counts a past day again, in the history; today by default.
+const dayArg = process.argv[process.argv.indexOf('--day') + 1];
+const day = process.argv.includes('--day') ? dayArg : null;
+if (day !== null && !/^\d{4}-\d{2}-\d{2}$/.test(day ?? '')) {
+  console.error('Usage: backfill-today.mjs [--dry] [--day YYYY-MM-DD]');
+  process.exit(1);
+}
 
-const start = new Date();
+const start = day ? new Date(`${day}T00:00:00`) : new Date();
 start.setHours(0, 0, 0, 0);
+const label = day ?? 'today';
 const isToday = (t) => t >= start.getTime() && t < start.getTime() + 86_400_000;
 
 async function lines(file) {
@@ -129,18 +139,18 @@ for (const e of events) {
   const kind = e.type === 'tool' ? `tool:${e.payload.tool_name}` : e.type;
   byType[kind] = (byType[kind] ?? 0) + (e.n ?? 1);
 }
-console.log(`${events.length} events from today's transcripts:`, byType);
+console.log(`${events.length} events from the transcripts of ${label}:`, byType);
 if (dry) process.exit(0);
 
 const res = await fetch(`http://127.0.0.1:${PORT}/replay`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ events }),
+  body: JSON.stringify(day ? { events, day } : { events }),
 });
 if (!res.ok) {
   console.error(`The server refused the replay: ${res.status}`);
   process.exit(1);
 }
 const { stats, unlocked } = await res.json();
-console.log('Today, counted again:', stats);
+console.log(`${label}, counted again:`, stats);
 console.log('Achievements unlocked:', unlocked.join(', ') || 'none');
