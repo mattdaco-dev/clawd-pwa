@@ -20,6 +20,7 @@ const BADGES = [
   { id: 'files', title: 'Files edited today', icon: 'page', num: (v) => [[v.files]] },
   { id: 'minutes', title: 'Working time today, every agent together (h:mm)', icon: 'clock', num: (v) => [[clock(v.minutes)]] },
   { id: 'subagents', title: 'Subagents called today', icon: 'clawd', num: (v) => [[v.subagents]] },
+  { id: 'reviews', title: 'Reviews today: review skills and reviewer subagents', icon: 'eye', num: (v) => [[v.reviews]] },
   { id: 'web', title: 'Web pages and searches today', icon: 'globe', num: (v) => [[v.web]] },
 ];
 // The looks the counters can take (the Counters setting); the colors of the
@@ -61,6 +62,7 @@ const GLYPHS = {
   page: ['####  ', '#  ## ', '#   ##', '#    #', '#    #', '#    #', '######'],
   clock: [' ##### ', '#  #  #', '#  #  #', '#  ## #', '#     #', '#     #', ' ##### '],
   clawd: ['         ', ' ####### ', ' # ### # ', '#########', ' ####### ', ' # # # # ', '         '],
+  eye: ['         ', '  #####  ', ' # ### # ', '#  ###  #', ' # ### # ', '  #####  ', '         '],
   globe: ['  ###  ', ' # # # ', '#  #  #', '#######', '#  #  #', ' # # # ', '  ###  '],
   ':': ['  ', '##', '##', '  ', '##', '##', '  '],
   space: ['  ', '  ', '  ', '  ', '  ', '  ', '  '],
@@ -134,6 +136,7 @@ const SHOT_COLORS = {
   minutes: ['#00a0b0', '#40d8e8', '#a8f4f8', '#f2ffff'],
   subagents: ['#6040f0', '#9880ff', '#d0c8ff', '#f8f6ff'],
   web: ['#e05810', '#f89048', '#fcd0a8', '#fff8f0'],
+  reviews: ['#709000', '#a8c838', '#d8f090', '#fafff0'],
 };
 const SHOT_DOT = 2; // css px per sprite pixel
 // The shot size of a kind; lines grow with the share a shot carries.
@@ -141,7 +144,7 @@ function shotSize(kind, n) {
   if (kind === 'fixes') return 'xl';
   if (kind === 'commits') return 'l';
   if (kind === 'added' || kind === 'removed') return n >= 20 ? 'l' : n >= 5 ? 'm' : 's';
-  if (kind === 'testsGreen' || kind === 'testsRed' || kind === 'subagents') return 'm';
+  if (kind === 'testsGreen' || kind === 'testsRed' || kind === 'subagents' || kind === 'reviews') return 'm';
   return 's';
 }
 const shotCache = new Map();

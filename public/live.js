@@ -2373,7 +2373,8 @@ export function createLive(root, { demo = null, settings = DEFAULT_SETTINGS } = 
     } else if (r < 0.9) counters.gain(key, Math.random() < 0.75 ? 'testsGreen' : 'testsRed', 1);
     else if (r < 0.93) counters.gain(key, 'files', 1);
     else if (r < 0.96) counters.gain(key, 'minutes', 1);
-    else if (r < 0.98) counters.gain(key, 'subagents', 1);
+    else if (r < 0.97) counters.gain(key, 'subagents', 1);
+    else if (r < 0.98) counters.gain(key, 'reviews', 1);
     else counters.gain(key, 'web', 1);
   }
 

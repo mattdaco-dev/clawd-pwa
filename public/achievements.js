@@ -13,7 +13,7 @@
 // the PWA.
 //
 // Totals: the day's counters (added, removed, fixes, commits, testsGreen,
-// testsRed, files, minutes, subagents, web, docs, compactions) summed over the
+// testsRed, files, minutes, subagents, web, docs, compactions, reviews) summed over the
 // period, plus activeDays, the days of the period with any activity. The day
 // also has languages (edited today, by file extension); all time has streak
 // (active days in a row up to today).
@@ -70,6 +70,7 @@ export const ACHIEVEMENTS = [
   ...ladder({ id: 'overtime', period: 'day', icon: 'clock', name: 'Overtime', goals: [60, 120, 240, 480, 960, 1440, 2880], desc: (g) => `${h(g)} of agent working time in a day`, value: (t) => t.minutes, unit: 'minutes' }),
   ...ladder({ id: 'surfer', period: 'day', icon: 'globe', name: 'Surfer', goals: [10, 25, 50, 100, 250, 500], desc: (g) => `${g} web pages or searches in a day`, value: (t) => t.web }),
   ...ladder({ id: 'polyglot', period: 'day', icon: 'letters', name: 'Polyglot', goals: [3, 5, 7], desc: (g) => `Edit files in ${g} different languages in a day`, value: (t) => t.languages }),
+  ...ladder({ id: 'second-opinion', period: 'day', icon: 'eye', name: 'Second Opinion', goals: [3, 5, 10, 25, 50, 100], desc: (g) => `${g} reviews in a day`, value: (t) => t.reviews }),
   ...ladder({ id: 'compactor', period: 'day', icon: 'squeeze', name: 'Compactor', goals: [2, 5, 10, 25], desc: (g) => `${g} conversation compactions in a day`, value: (t) => t.compactions }),
   single({ id: 'balanced', period: 'day', icon: 'scale', tier: 'silver', pts: 25, name: 'Balanced', desc: 'Add and remove as many lines, within 5 %, at least 500 each', goal: 500, value: (t) => Math.min(t.added, t.removed), when: (t) => Math.abs(t.added - t.removed) <= 0.05 * Math.max(t.added, t.removed) }),
   { id: 'phoenix', period: 'day', icon: 'flame', tier: 'bronze', pts: 5, name: 'Phoenix', desc: 'Red tests, then green within 5 minutes', event: true },
@@ -89,12 +90,14 @@ export const ACHIEVEMENTS = [
   ...ladder({ id: 'ten-thousand', period: 'week', icon: 'plus', name: 'Ten Thousand', goals: [5000, 10_000, 25_000, 50_000, 100_000, 250_000], desc: (g) => `Add ${n(g)} lines in a week`, value: (t) => t.added }),
   ...ladder({ id: 'bug-hunter', period: 'week', icon: 'bug', name: 'Bug Hunter', goals: [10, 25, 50, 100, 250], desc: (g) => `Fix ${g} bugs in a week`, value: (t) => t.fixes }),
   ...ladder({ id: 'researcher', period: 'week', icon: 'globe', name: 'Researcher', goals: [25, 50, 100, 250, 500, 1000], desc: (g) => `${g} web pages or searches in a week`, value: (t) => t.web }),
+  ...ladder({ id: 'peer-review', period: 'week', icon: 'eye', name: 'Peer Review', goals: [10, 25, 50, 100, 250, 500], desc: (g) => `${g} reviews in a week`, value: (t) => t.reviews }),
   ...ladder({ id: 'docs-hero', period: 'week', icon: 'book', name: 'Docs Hero', goals: [5, 10, 25, 50, 100, 250], desc: (g) => `${g} docs commits in a week`, value: (t) => t.docs }),
   { id: 'weekend-warrior', period: 'week', icon: 'star', tier: 'bronze', pts: 10, name: 'Weekend Warrior', desc: 'Commit on Saturday and on Sunday', event: true },
   // Month
   ...ladder({ id: 'marathon', period: 'month', icon: 'calendar', name: 'Marathon', goals: [15, 20, 25], desc: (g) => `Agents at work ${g} days in a month`, value: (t) => t.activeDays }),
   ...ladder({ id: 'centurion', period: 'month', icon: 'commit', name: 'Centurion', goals: [50, 100, 250, 500, 1000, 2500, 5000], desc: (g) => `${g} commits in a month`, value: (t) => t.commits }),
   ...ladder({ id: 'pest-control', period: 'month', icon: 'bug', name: 'Pest Control', goals: [25, 50, 100, 250, 500, 1000], desc: (g) => `Fix ${g} bugs in a month`, value: (t) => t.fixes }),
+  ...ladder({ id: 'quality-gate', period: 'month', icon: 'eye', name: 'Quality Gate', goals: [25, 50, 100, 250, 500, 1000], desc: (g) => `${g} reviews in a month`, value: (t) => t.reviews }),
   ...ladder({ id: 'less-is-more', period: 'month', icon: 'minus', name: 'Less Is More', goals: [5000, 10_000, 25_000, 50_000, 100_000, 250_000], desc: (g) => `Remove ${n(g)} lines in a month`, value: (t) => t.removed }),
   // Year
   ...ladder({ id: 'commit-legend', period: 'year', icon: 'commit', name: 'Commit Legend', goals: [500, 1000, 2500, 5000, 10_000, 25_000, 50_000], desc: (g) => `${n(g)} commits in a year`, value: (t) => t.commits }),
@@ -104,6 +107,7 @@ export const ACHIEVEMENTS = [
   // All time
   ...ladder({ id: 'on-a-roll', period: 'all', icon: 'flame', name: 'On a Roll', goals: [3, 7, 14, 30, 60, 100, 365], desc: (g) => `Agents at work ${g} days in a row`, value: (t) => t.streak }),
   ...ladder({ id: 'bug-slayer', period: 'all', icon: 'bug', name: 'Bug Slayer', goals: [10, 25, 50, 100, 250, 500, 1000], desc: (g) => `Fix ${n(g)} bugs in all`, value: (t) => t.fixes }),
+  ...ladder({ id: 'eagle-eye', period: 'all', icon: 'eye', name: 'Eagle Eye', goals: [25, 50, 100, 250, 500, 1000, 2500], desc: (g) => `${n(g)} reviews in all`, value: (t) => t.reviews }),
   ...ladder({ id: 'prolific', period: 'all', icon: 'star', name: 'Prolific', goals: [10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000], desc: (g) => `Add ${n(g)} lines in all`, value: (t) => t.added }),
   // Secret: shown as ??? until unlocked.
   { id: 'night-owl', period: 'secret', icon: 'moon', tier: 'secret', pts: 10, name: 'Night Owl', desc: 'Commit between midnight and 5 am', event: true },
@@ -141,6 +145,7 @@ const ABOUT = {
   minutes: ['overtime', 'hours-logged', 'marathon-session'],
   subagents: ['hive-mind', 'clawd-army'],
   web: ['surfer', 'researcher'],
+  reviews: ['second-opinion', 'peer-review', 'quality-gate', 'eagle-eye'],
 };
 export const COUNTER_OF = Object.fromEntries(Object.entries(ABOUT).flatMap(([counter, groups]) => groups.map((g) => [g, counter])));
 
