@@ -8,7 +8,9 @@ import { play } from './sfx.js';
 const FRESH = 15_000; // older unlocks are not popped (the page was closed meanwhile)
 const TOAST_FOR = 10_000;
 const MAX_TOASTS = 3; // on screen at once; the others wait their turn
-const PERIOD_LABELS = { day: 'Day', week: 'Week', month: 'Month', year: 'Year', all: 'All time', secret: 'Secret' };
+// First, the achievements received today, newest first; then one tab per period.
+const TABS = ['today', ...PERIODS];
+const PERIOD_LABELS = { today: 'Today', day: 'Day', week: 'Week', month: 'Month', year: 'Year', all: 'All time', secret: 'Secret' };
 
 // 8x8 pixel icons, '#' a pixel.
 const ICONS = {
@@ -132,7 +134,7 @@ export function createTrophies(root, { sound = false } = {}) {
 
   let state = { unlocked: {}, progress: {} };
   let lastSeq = null; // the newest unlock already handled; null before the first snapshot
-  let tab = 'day';
+  let tab = 'today';
   let shownKey = '';
   let panelKey = '';
 
@@ -150,7 +152,8 @@ export function createTrophies(root, { sound = false } = {}) {
   function renderPanel() {
     if (panel.hidden) return;
     // Snapshots come with every event: only redrawn when something shown changed.
-    const key = JSON.stringify([tab, state.unlocked, state.progress]);
+    const day = new Date().toDateString(); // the Today tab starts over every morning
+    const key = JSON.stringify([tab, day, state.unlocked, state.progress]);
     if (key === panelKey) return;
     panelKey = key;
     const scroll = panel.querySelector('.ach-list')?.scrollTop ?? 0;
@@ -160,9 +163,14 @@ export function createTrophies(root, { sound = false } = {}) {
       <header><strong>Achievements</strong><span>${got.length} / ${ACHIEVEMENTS.length} · ${score} / ${total} pts</span>
         <button type="button" class="close" aria-label="Close">×</button></header>
       <div class="ach-bar"><i style="width:${(100 * score) / total}%"></i></div>
-      <div class="ach-tabs">${PERIODS.map((p) => `<button type="button" data-tab="${p}" class="${p === tab ? 'on' : ''}">${PERIOD_LABELS[p]}</button>`).join('')}</div>
+      <div class="ach-tabs">${TABS.map((p) => `<button type="button" data-tab="${p}" class="${p === tab ? 'on' : ''}">${PERIOD_LABELS[p]}</button>`).join('')}</div>
       <div class="ach-list"></div>`;
     const list = panel.querySelector('.ach-list');
+    if (tab === 'today') {
+      renderToday(list);
+      list.scrollTop = scroll;
+      return;
+    }
     // One line per achievement, its tiers grouped: the highest reached shows,
     // with the way to the next one.
     const groups = new Map();
@@ -200,6 +208,31 @@ export function createTrophies(root, { sound = false } = {}) {
       list.append(row);
     }
     list.scrollTop = scroll;
+  }
+
+  // Every tier received today, by itself, the newest first.
+  function renderToday(list) {
+    const today = new Date().toDateString();
+    const received = ACHIEVEMENTS.filter((a) => {
+      const u = state.unlocked[a.id];
+      return u && new Date(u.last).toDateString() === today;
+    }).sort((x, y) => state.unlocked[y.id].last - state.unlocked[x.id].last);
+    if (!received.length) {
+      list.innerHTML = '<p class="ach-empty">Nothing received yet today. This list starts over every morning.</p>';
+      return;
+    }
+    for (const a of received) {
+      const u = state.unlocked[a.id];
+      const row = doc.createElement('div');
+      row.className = 'ach';
+      row.style.setProperty('--i', list.children.length);
+      row.append(tile(doc, a, 3, false));
+      const time = new Date(u.last).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      const again = u.count > 1 ? ` · ×${u.count}` : '';
+      row.insertAdjacentHTML('beforeend', `<div class="text"><strong>${esc(a.name)}</strong><p>${esc(a.desc)}</p></div>
+        <div class="meta">${a.pts} pts<small>${time}${again}</small></div>`);
+      list.append(row);
+    }
   }
 
   // Toasts wait in a queue while three are already on screen.

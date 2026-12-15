@@ -46,9 +46,18 @@ async function lines(file) {
 function toolEvents(entries, sessionId, key) {
   const events = [];
   const calls = new Map();
+  const answers = new Set(); // one answer comes as a line per block, each with the same usage
   for (const e of entries) {
     const at = Date.parse(e.timestamp);
     if (e.type === 'assistant') {
+      // Its tokens: input, cache writes and output, cache reads left out (as the server counts them).
+      const u = e.message?.usage;
+      const id = e.message?.id;
+      if (u && isToday(at) && !(id && answers.has(id))) {
+        if (id) answers.add(id);
+        const n = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
+        if (n > 0) events.push({ at, type: 'tokens', key, n });
+      }
       for (const block of e.message?.content ?? []) {
         if (block?.type !== 'tool_use') continue;
         calls.set(block.id, block);

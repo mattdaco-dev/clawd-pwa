@@ -7,6 +7,14 @@ import { play } from './sfx.js';
 const WHITE = '#fff';
 const GREEN = '#58f858';
 const RED = '#ff6a5a';
+// Tokens run into millions: shortened (950, 1.2k, 85k, 1.2M, 12M), the exact
+// count in the tooltip.
+const short = (v) => {
+  const cut = (x, unit) => `${x < 10 ? Math.floor(x * 10) / 10 : Math.floor(x)}${unit}`;
+  if (v < 1000) return String(v);
+  if (v < 1_000_000) return cut(v / 1000, 'k');
+  return cut(v / 1_000_000, 'M');
+};
 const clock = (minutes) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 const NARROW = 760; // px: the scene width under which the counters go compact (see style.css)
 // Each badge: an icon, then one or more counts (kinds) as segments of glyphs.
@@ -19,6 +27,7 @@ const BADGES = [
   { id: 'tests', kinds: ['testsGreen', 'testsRed'], title: 'Test runs today: green, red', icon: 'check', iconColor: GREEN, num: (v) => [[v.testsGreen], ['space'], ['cross', RED], [v.testsRed]] },
   { id: 'files', title: 'Files edited today', icon: 'page', num: (v) => [[v.files]] },
   { id: 'minutes', title: 'Working time today, every agent together (h:mm)', icon: 'clock', num: (v) => [[clock(v.minutes)]] },
+  { id: 'tokens', title: 'Tokens today, every agent together: input and output, cache reads left out', tip: (v) => `Tokens today, every agent together: ${v.tokens.toLocaleString('en')} (input and output, cache reads left out)`, icon: 'token', num: (v) => [[short(v.tokens)]] },
   { id: 'subagents', title: 'Subagents called today', icon: 'clawd', num: (v) => [[v.subagents]] },
   { id: 'reviews', title: 'Reviews today: review skills and reviewer subagents', icon: 'eye', num: (v) => [[v.reviews]] },
   { id: 'web', title: 'Web pages and searches today', icon: 'globe', num: (v) => [[v.web]] },
@@ -62,6 +71,10 @@ const GLYPHS = {
   page: ['####  ', '#  ## ', '#   ##', '#    #', '#    #', '#    #', '######'],
   clock: [' ##### ', '#  #  #', '#  #  #', '#  ## #', '#     #', '#     #', ' ##### '],
   clawd: ['         ', ' ####### ', ' # ### # ', '#########', ' ####### ', ' # # # # ', '         '],
+  token: [' ##### ', '#     #', '# ### #', '#  #  #', '#  #  #', '#     #', ' ##### '],
+  k: ['##    ', '##    ', '##  ##', '## ## ', '####  ', '## ## ', '##  ##'],
+  M: ['##   ##', '### ###', '#######', '## # ##', '##   ##', '##   ##', '##   ##'],
+  '.': ['  ', '  ', '  ', '  ', '  ', '##', '##'],
   eye: ['         ', '  #####  ', ' # ### # ', '#  ###  #', ' # ### # ', '  #####  ', '         '],
   globe: ['  ###  ', ' # # # ', '#  #  #', '#######', '#  #  #', ' # # # ', '  ###  '],
   ':': ['  ', '##', '##', '  ', '##', '##', '  '],
@@ -77,7 +90,7 @@ function paintText(canvas, segments, { ink = WHITE, shadow = 'rgb(0 0 0 / 0.45)'
   const glyphs = [];
   const colors = [];
   for (const [what, color = ink] of segments) {
-    const list = typeof what === 'number' || /^[\d:]+$/.test(what) ? [...String(what)] : [what];
+    const list = typeof what === 'number' || /^[\d:.kM]+$/.test(what) ? [...String(what)] : [what];
     for (const g of list) {
       glyphs.push(g);
       colors.push(color);
@@ -137,6 +150,7 @@ const SHOT_COLORS = {
   subagents: ['#6040f0', '#9880ff', '#d0c8ff', '#f8f6ff'],
   web: ['#e05810', '#f89048', '#fcd0a8', '#fff8f0'],
   reviews: ['#709000', '#a8c838', '#d8f090', '#fafff0'],
+  tokens: ['#d03878', '#f078a8', '#fcc0d8', '#fff4f8'],
 };
 const SHOT_DOT = 2; // css px per sprite pixel
 // The shot size of a kind; lines grow with the share a shot carries.
@@ -204,7 +218,7 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
     el.className = `counter ${badge.id}`;
     el.setAttribute('aria-label', badge.title);
     el.addEventListener('pointerenter', () => {
-      tip.textContent = badge.title;
+      tip.textContent = badge.tip ? badge.tip(values()) : badge.title;
       tip.hidden = false;
       const barBox = bar.getBoundingClientRect();
       const box = el.getBoundingClientRect();
@@ -229,13 +243,15 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
   const zeros = () => Object.fromEntries(KINDS.map((k) => [k, 0]));
   const totals = zeros();
   const inFlight = zeros();
+  // What the badges show: the totals, but for the bubbles still on their way.
+  const values = () => Object.fromEntries(KINDS.map((k) => [k, Math.max(0, totals[k] - inFlight[k])]));
   let bubbles = [];
   let day = null;
   let lastGain = null; // the newest gain already handled; null before the first snapshot
 
   // Paints the icons and numbers that changed, or all of them (a new style).
   function render(all = false) {
-    const values = Object.fromEntries(KINDS.map((k) => [k, Math.max(0, totals[k] - inFlight[k])]));
+    const shown = values();
     const narrow = root.clientWidth > 0 && root.clientWidth < NARROW;
     // A smaller font on a narrow scene, where it stays sharp: 3 screen pixels a font pixel.
     const dpr = doc.defaultView?.devicePixelRatio || 1;
@@ -243,7 +259,7 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
     const { shadow } = COUNTER_STYLES[style];
     const opts = (span) => ({ ink: getComputedStyle(span).color, shadow: shadow ? undefined : null, dot });
     for (const b of Object.values(badges)) {
-      const segments = b.num(values);
+      const segments = b.num(shown);
       const key = JSON.stringify(segments);
       if (all || b.style !== style) paintText(b.iconEl.firstChild, [[b.icon, b.iconColor]], opts(b.iconEl));
       if (key === b.shown && b.style === style && !all) continue;
@@ -287,7 +303,8 @@ export function createCounters(root, style = DEFAULT_COUNTER_STYLE) {
   // flight, so the badge only counts them as they land.
   function launch(key, kind, n) {
     const now = performance.now();
-    shares(n).forEach((share, i) => {
+    // Tokens come by thousands: one bubble a gain.
+    (kind === 'tokens' ? [n] : shares(n)).forEach((share, i) => {
       const el = doc.createElement('img');
       el.className = `bubble ${kind}`;
       el.alt = '';

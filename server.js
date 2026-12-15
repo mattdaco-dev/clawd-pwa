@@ -92,7 +92,7 @@ let replayAt = null;
 let replayingPast = false; // counting a past day again (see replay)
 const clock = () => replayAt ?? Date.now();
 const today = () => new Date(clock()).toLocaleDateString('sv'); // YYYY-MM-DD, local time
-const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0, testsGreen: 0, testsRed: 0, files: 0, minutes: 0, subagents: 0, web: 0, docs: 0, compactions: 0, reviews: 0, hours: [] });
+const emptyStats = () => ({ day: today(), added: 0, removed: 0, fixes: 0, commits: 0, testsGreen: 0, testsRed: 0, files: 0, minutes: 0, subagents: 0, web: 0, docs: 0, compactions: 0, reviews: 0, tokens: 0, hours: [] });
 // The files edited today, to count each one once. Kept on disk, never sent.
 let paths = new Set();
 const WORK_GAP = 15 * 60_000; // working with no event for longer: a lost session, not work
@@ -695,6 +695,103 @@ function apply(p) {
       s.subagents.delete(p.agent_id);
       break;
   }
+  watchTokens(p, s);
+}
+
+// Tokens: the hooks do not carry them, the transcripts do. After an event,
+// the server reads what its transcript gained (a subagent's too) and adds up
+// the tokens of the new answers: input, cache writes and output, cache reads
+// left out. Where each file was read up to is kept on disk, so a restart
+// neither misses nor counts anything twice; a file seen for the first time
+// is read from its start, today's answers only.
+const TOKEN_FILE = join(ROOT, 'data', 'token-offsets.json');
+const TOKEN_FILE_TTL = 7 * 86_400_000; // files untouched that long are forgotten
+let tokenFiles = {}; // path -> { offset, ids (the last answers counted), seen }
+try {
+  tokenFiles = JSON.parse(await readFile(TOKEN_FILE, 'utf8'));
+} catch {}
+let tokenSaving = null;
+function saveTokenFiles() {
+  tokenSaving ??= setTimeout(async () => {
+    tokenSaving = null;
+    const now = Date.now();
+    for (const [path, f] of Object.entries(tokenFiles)) if (now - (f.seen ?? 0) > TOKEN_FILE_TTL) delete tokenFiles[path];
+    try {
+      await mkdir(dirname(TOKEN_FILE), { recursive: true });
+      await writeFile(TOKEN_FILE, JSON.stringify(tokenFiles));
+    } catch {}
+  }, 2000);
+}
+const tokensOf = (u) => (u?.input_tokens || 0) + (u?.cache_creation_input_tokens || 0) + (u?.output_tokens || 0);
+
+const tokenTimers = new Map();
+function watchTokens(p, s) {
+  const main = p.transcript_path;
+  if (typeof main !== 'string' || !main.endsWith('.jsonl')) return;
+  const later = (path, key) => {
+    clearTimeout(tokenTimers.get(path));
+    // Once the events calm down: the transcript is written around them.
+    tokenTimers.set(path, setTimeout(() => {
+      tokenTimers.delete(path);
+      readTokens(path, key).catch(() => {});
+    }, 1000));
+  };
+  later(main, s.id);
+  if (p.agent_id) {
+    const sub = typeof p.agent_transcript_path === 'string' ? p.agent_transcript_path : join(dirname(main), basename(main, '.jsonl'), 'subagents', `agent-${p.agent_id}.jsonl`);
+    later(sub, `${s.id}/${p.agent_id}`);
+  }
+}
+
+const reading = new Set();
+const readAgain = new Set(); // asked again while being read
+async function readTokens(path, key) {
+  if (reading.has(path)) return readAgain.add(path);
+  reading.add(path);
+  let fh = null;
+  try {
+    fh = await open(path, 'r');
+    const f = (tokenFiles[path] ??= { offset: 0, ids: [] });
+    f.seen = Date.now();
+    const { size } = await fh.stat();
+    if (size < f.offset) f.offset = 0; // the file was rewritten
+    if (size === f.offset) return;
+    const buf = Buffer.alloc(size - f.offset);
+    await fh.read(buf, 0, buf.length, f.offset);
+    // Whole lines only: a line being written is read next time.
+    const end = buf.lastIndexOf(0x0a);
+    if (end < 0) return;
+    f.offset += end + 1;
+    let n = 0;
+    for (const line of buf.toString('utf8', 0, end).split('\n')) {
+      if (!line.includes('"usage"')) continue;
+      let e;
+      try {
+        e = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (e.type !== 'assistant' || !e.message?.usage) continue;
+      if (new Date(e.timestamp).toLocaleDateString('sv') !== today()) continue;
+      // One answer comes as a line per block, each with the same usage.
+      const id = e.message.id;
+      if (id) {
+        if (f.ids.includes(id)) continue;
+        f.ids = [...f.ids.slice(-19), id];
+      }
+      n += tokensOf(e.message.usage);
+    }
+    saveTokenFiles();
+    if (n > 0) {
+      gain(key, 'tokens', n);
+      broadcast();
+    }
+  } catch {
+  } finally {
+    reading.delete(path);
+    await fh?.close();
+    if (readAgain.delete(path)) readTokens(path, key).catch(() => {});
+  }
 }
 
 // Counts a day again from the transcripts (scripts/backfill-today.mjs): the
@@ -702,7 +799,7 @@ function apply(p) {
 // unlocking achievements on the way. Sessions and Clawds are left alone.
 // Events: { at, type: 'tool', payload, failed } | { at, type: 'minutes', key, n }
 // | { at, type: 'subagent', key, agentType } | { at, type: 'review', key }
-// | { at, type: 'compact', key }.
+// | { at, type: 'compact', key } | { at, type: 'tokens', key, n }.
 // A past day (YYYY-MM-DD) is counted aside and replaces its entry in the
 // history; today's counters stay as they are.
 function replay(events, day = dayKey(new Date())) {
@@ -725,6 +822,7 @@ function replay(events, day = dayKey(new Date())) {
         if (REVIEW_AGENT.test(e.agentType ?? '')) gain(e.key, 'reviews', 1);
       } else if (e.type === 'review') gain(e.key, 'reviews', 1);
       else if (e.type === 'compact') gain(e.key, 'compactions', 1);
+      else if (e.type === 'tokens') gain(e.key, 'tokens', e.n);
     }
   } finally {
     replayAt = null;
