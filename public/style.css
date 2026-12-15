@@ -1011,6 +1011,13 @@ body {
   font-size: 12px;
 }
 
+.ach-empty {
+  margin: 24px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
 .ach .meta {
   color: #ffd860;
   font: 12px ui-monospace, monospace;
