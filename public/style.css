@@ -557,6 +557,7 @@ body {
 .counter.minutes { --c: #008888; --edge: #003c3c; --hi: #00b8b8; --glow: #5ff2f2; }
 .counter.subagents { --c: #6844fc; --edge: #2800a8; --hi: #9878f8; --glow: #b8a0ff; }
 .counter.web { --c: #c84c0c; --edge: #6c2000; --hi: #f87858; --glow: #ffa060; }
+.counter.tokens { --c: #c83c78; --edge: #64103c; --hi: #f078a8; --glow: #ff9cc8; }
 .counter.reviews { --c: #6c8c00; --edge: #344400; --hi: #a8c838; --glow: #d8ff70; }
 
 /* Separate HUD: a dark chip per counter. */
